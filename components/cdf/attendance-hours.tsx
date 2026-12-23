@@ -12,6 +12,7 @@ import {
   ScrollTable,
   SearchField,
   StatusTag,
+  TeacherFilter,
   dateTone,
   panelClass,
   primaryClass,
@@ -55,6 +56,7 @@ export function AttendancePage({
   canEdit: boolean;
   onDetail: (target: DetailTarget) => void;
 }) {
+  const [teacherId, setTeacherId] = useState("");
   const { days, index } = useMemo(() => {
     const days = monthDates(month);
     return {
@@ -62,11 +64,14 @@ export function AttendancePage({
       index: attendanceIndex(
         data,
         days,
-        lessons(data, days[0], days[days.length - 1])
+        lessons(data, days[0], days[days.length - 1]),
+        teacherId
       ),
     };
-  }, [data, month]);
-  const students = data.students.filter((student) => student.active);
+  }, [data, month, teacherId]);
+  const students = data.students.filter(
+    (student) => student.active && (!teacherId || index.has(student.id))
+  );
   const dates = days.filter((date) =>
     students.some((student) => index.get(student.id)?.has(date))
   );
@@ -77,7 +82,14 @@ export function AttendancePage({
   return (
     <section aria-label="每月出席紀錄" className={panelClass}>
       <div className={`${toolbarClass} justify-between`}>
-        <PeriodControl value={month} onChange={onMonth} today={today} />
+        <div className="flex flex-wrap items-center gap-2">
+          <PeriodControl value={month} onChange={onMonth} today={today} />
+          <TeacherFilter
+            teachers={data.teachers}
+            value={teacherId}
+            onChange={setTeacherId}
+          />
+        </div>
         {canEdit && (
           <button
             type="button"
@@ -139,9 +151,11 @@ export function AttendancePage({
         </>
       ) : (
         <Empty>
-          {students.length
-            ? "本月沒有已記錄的出席資料。"
-            : "目前沒有在讀學生。"}
+          {teacherId
+            ? "本月沒有這位教師的出席紀錄。"
+            : students.length
+              ? "本月沒有已記錄的出席資料。"
+              : "目前沒有在讀學生。"}
         </Empty>
       )}
     </section>

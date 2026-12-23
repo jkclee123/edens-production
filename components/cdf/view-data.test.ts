@@ -13,6 +13,7 @@ import {
   displaySaveError,
   monthDates,
   recurringSlot,
+  scheduleTeacher,
 } from "./view-data";
 
 const date = "2030-01-07";
@@ -100,6 +101,19 @@ function saved(value: Slot, overrides: Partial<Lesson> = {}): Lesson {
   };
 }
 
+test("the timetable uses the substitute unless the teacher is on leave", () => {
+  const lesson = saved(slot, { actual_teacher: second.teacher });
+  assert.equal(scheduleTeacher(lesson).teacherId, second.teacher);
+  assert.equal(
+    scheduleTeacher({ ...lesson, attendance: { S001: "老師請假" } }).teacherId,
+    slot.teacher
+  );
+  assert.equal(
+    scheduleTeacher(saved(slot, { actual_teacher: null })).teacherId,
+    slot.teacher
+  );
+});
+
 const dates = [date, "2030-01-14"];
 function index(data: Data) {
   return attendanceIndex(data, dates, lessons(data, dates[0], dates[1])).get(
@@ -116,6 +130,27 @@ test("marks an unrecorded sibling pending while leaving wholly unmarked days bla
     ["出席", "待記錄"]
   );
   assert.equal(index(data)?.has(dates[1]), false);
+});
+
+test("teacher filtering removes unrelated lessons, empty students and unmarked dates", () => {
+  const entries = [
+    saved(slot, { actual_teacher: "T003" }),
+    saved(second, { attendance: { S001: "出席", S002: "出席" } }),
+    saved(slot, {
+      date: dates[1],
+      actual_teacher: "T003",
+      attendance: { S001: null },
+    }),
+    saved(second, { date: dates[1] }),
+  ];
+  const filtered = attendanceIndex(fixture, dates, entries, "T003");
+  assert.deepEqual([...filtered.keys()], ["S001"]);
+  assert.deepEqual([...filtered.get("S001")!.keys()], [date]);
+  assert.deepEqual(filtered.get("S001")!.get(date), [
+    { lesson: entries[0], status: "出席" },
+  ]);
+  assert.equal(attendanceIndex(fixture, dates, entries, slot.teacher).size, 0);
+  assert.equal(attendanceIndex(fixture, dates, entries).size, 2);
 });
 
 test("omits daily marks without creating attendance for unmarked lessons", () => {
@@ -151,7 +186,9 @@ test("shows only the timed lesson when a current student also has a daily mark",
   );
   assert.match(html, /選擇月份/);
   assert.match(html, /點名/);
-  assert.doesNotMatch(html, /<select|搜尋學生|Former Student/);
+  assert.match(html, /aria-label="篩選教師"/);
+  assert.match(html, /全部教師/);
+  assert.doesNotMatch(html, /搜尋學生|Former Student/);
   assert.match(html, /16:00–17:00 學生請假/);
   assert.doesNotMatch(html, /全日紀錄|舊紀錄（按日）/);
   assert.equal(index(data)?.get(date)?.length, 1);
@@ -174,6 +211,13 @@ test("links a historical teacher absence only to a unique unmarked lesson", () =
     ["老師請假", "待記錄"]
   );
   assert.equal(items?.[0].historical, true);
+  const filtered = attendanceIndex(
+    data,
+    dates,
+    lessons(data, dates[0], dates[1]),
+    slot.teacher
+  );
+  assert.deepEqual(filtered.get("S001")?.get(date), [items![0]]);
   assert.equal(
     attendanceTeacher(items![0], (id) => id ?? ""),
     slot.teacher

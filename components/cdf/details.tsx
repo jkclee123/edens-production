@@ -22,6 +22,7 @@ import {
   isSubstitute,
   lessonTime,
   recurringSlot,
+  scheduleTeacher,
   studentName,
   teacherName,
   type AttendanceItem,
@@ -43,13 +44,8 @@ export function LessonButton({
   onClick: () => void;
   color?: string;
 }) {
-  const statuses = Object.values(lesson.attendance);
-  const teacherAbsent =
-    statuses.length > 0 && statuses.every((status) => status === "老師請假");
-  const teacher = teacherName(
-    data,
-    teacherAbsent ? lesson.scheduled_teacher : actualTeacher(lesson)
-  );
+  const { teacherId, teacherAbsent } = scheduleTeacher(lesson);
+  const teacher = teacherName(data, teacherId);
   const students = Object.keys(lesson.attendance)
     .map((id) => studentName(data, id))
     .join("、");

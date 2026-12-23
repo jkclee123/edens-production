@@ -1,6 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
+import { useState } from "react";
 import { week as weekLessons } from "@/lib/cdf/engine";
 import type { Data } from "@/lib/cdf/types";
 import {
@@ -9,14 +10,15 @@ import {
   panelClass,
   PeriodControl,
   primaryClass,
+  TeacherFilter,
   toolbarClass,
 } from "./controls";
 import { LessonButton, type DetailTarget } from "./details";
 import type { EditTarget } from "./edit/CdfEditor";
 import {
-  actualTeacher,
   displayDate,
   monday,
+  scheduleTeacher,
   shiftDate,
   weekdays,
 } from "./view-data";
@@ -48,10 +50,13 @@ export function SchedulePage({
   onDetail: (target: DetailTarget) => void;
   onEdit: (target: EditTarget) => void;
 }) {
+  const [teacherId, setTeacherId] = useState("");
   const days = Array.from({ length: 7 }, (_, offset) =>
     shiftDate(week, offset)
   );
-  const lessons = weekLessons(data, week);
+  const lessons = weekLessons(data, week).filter(
+    (lesson) => !teacherId || scheduleTeacher(lesson).teacherId === teacherId
+  );
   const firstScheduleDate = data.timetable.map((slot) => slot.from).sort()[0];
   const firstWeek = firstScheduleDate ? monday(firstScheduleDate) : undefined;
   const firstFullWeek =
@@ -69,12 +74,19 @@ export function SchedulePage({
   return (
     <section className={panelClass} aria-label="每週課堂時間表">
       <div className={`${toolbarClass} justify-between`}>
-        <PeriodControl
-          value={week}
-          today={today}
-          firstFullWeek={firstFullWeek}
-          onChange={onWeek}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <PeriodControl
+            value={week}
+            today={today}
+            firstFullWeek={firstFullWeek}
+            onChange={onWeek}
+          />
+          <TeacherFilter
+            teachers={data.teachers}
+            value={teacherId}
+            onChange={setTeacherId}
+          />
+        </div>
         {canEdit && (
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -130,7 +142,9 @@ export function SchedulePage({
                     color={
                       teacherColors[
                         Math.max(
-                          teacherOrder.indexOf(actualTeacher(lesson)),
+                          teacherOrder.indexOf(
+                            scheduleTeacher(lesson).teacherId
+                          ),
                           0
                         ) % teacherColors.length
                       ]

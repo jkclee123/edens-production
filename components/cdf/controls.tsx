@@ -80,6 +80,31 @@ export function FilterSelect({
   );
 }
 
+export function TeacherFilter({
+  teachers,
+  value,
+  onChange,
+}: {
+  teachers: Data["teachers"];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <FilterSelect
+      label="篩選教師"
+      value={value}
+      onChange={onChange}
+      options={[
+        { value: "", label: "全部教師" },
+        ...teachers.map(({ id, name, active }) => ({
+          value: id,
+          label: active ? name : `${name}（停用）`,
+        })),
+      ]}
+    />
+  );
+}
+
 export function RosterPicker({
   data,
   all,

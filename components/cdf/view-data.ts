@@ -59,6 +59,16 @@ export const actualTeacher = (lesson: Lesson) =>
 export const isSubstitute = (lesson: Lesson) =>
   actualTeacher(lesson) !== lesson.scheduled_teacher;
 
+export function scheduleTeacher(lesson: Lesson) {
+  const statuses = Object.values(lesson.attendance);
+  const teacherAbsent =
+    statuses.length > 0 && statuses.every((status) => status === "老師請假");
+  return {
+    teacherId: teacherAbsent ? lesson.scheduled_teacher : actualTeacher(lesson),
+    teacherAbsent,
+  };
+}
+
 export function teacherName(data: Pick<Data, "teachers">, id: string | null) {
   return id
     ? (data.teachers.find((teacher) => teacher.id === id)?.name ?? "未知教師")
@@ -133,10 +143,17 @@ export type AttendanceItem = {
   historical?: boolean;
 };
 
+function attendanceTeacherId({ lesson, status }: AttendanceItem) {
+  return status === "老師請假" || lesson.planned
+    ? lesson.scheduled_teacher
+    : actualTeacher(lesson);
+}
+
 export function attendanceIndex(
   data: Data,
   dates: string[],
-  lessons: Lesson[]
+  lessons: Lesson[],
+  teacherId = ""
 ) {
   const dateSet = new Set(dates);
   const index = new Map<string, Map<string, AttendanceItem[]>>();
@@ -174,11 +191,15 @@ export function attendanceIndex(
 
   for (const [id, byDay] of index) {
     for (const [date, items] of byDay) {
-      if (!items.some((item) => item.status)) {
+      const visible = teacherId
+        ? items.filter((item) => attendanceTeacherId(item) === teacherId)
+        : items;
+      if (!visible.some((item) => item.status)) {
         byDay.delete(date);
         continue;
       }
-      for (const item of items) item.status ??= "待記錄";
+      for (const item of visible) item.status ??= "待記錄";
+      byDay.set(date, visible);
     }
     if (!byDay.size) index.delete(id);
   }
@@ -189,11 +210,10 @@ export function attendanceTeacher(
   item: AttendanceItem,
   name: (id: string | null) => string
 ) {
-  const { lesson, status } = item;
-  const scheduled = name(lesson.scheduled_teacher);
-  if (status === "老師請假") return scheduled;
-  if (lesson.planned) return `原定 ${scheduled}`;
-  return name(actualTeacher(lesson));
+  const teacher = name(attendanceTeacherId(item));
+  return item.lesson.planned && item.status !== "老師請假"
+    ? `原定 ${teacher}`
+    : teacher;
 }
 
 export function creditedLessons(data: Data, month: string, teacherId: string) {
