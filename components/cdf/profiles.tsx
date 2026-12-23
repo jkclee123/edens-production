@@ -366,7 +366,7 @@ function TeacherHistory({
   }
   rows.sort(
     (a, b) =>
-      b.date.localeCompare(a.date) ||
+      a.date.localeCompare(b.date) ||
       (a.lesson?.start ?? "").localeCompare(b.lesson?.start ?? "")
   );
   return (

@@ -221,7 +221,7 @@ test("teaching hours still displays the full selected month", () => {
   assert.match(html, /datetime="2027-01-31"/i);
 });
 
-test("teacher history numbers lessons and keeps the monthly total and substitute label", () => {
+test("teacher history numbers records from earliest to latest and keeps totals and substitute labels", () => {
   const lesson = data.lessons[0];
   const html = renderToStaticMarkup(
     createElement(ProfilesPage, {
@@ -255,7 +255,10 @@ test("teacher history numbers lessons and keeps the monthly total and substitute
     [...history.matchAll(/>(\d+\.)<\/span>/g)].map((match) => match[1]),
     ["1.", "2.", "3."]
   );
-  assert.match(history, /10月6日.*（代課）.*10月5日.*歷史教學時數 3 小時/);
+  assert.match(
+    history,
+    /10月1日.*歷史教學時數 3 小時.*10月5日.*10月6日.*（代課）/
+  );
   assert.doesNotMatch(history, /1 小時/);
 });
 
