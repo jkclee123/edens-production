@@ -50,12 +50,15 @@ export function LessonEditor({
   value,
   date,
   state,
+  attendanceOnly,
 }: {
   data: Data;
-  value?: Lesson;
   date?: string;
   state: SaveState;
-}) {
+} & (
+  | { attendanceOnly: true; value: Lesson }
+  | { attendanceOnly?: false; value?: Lesson }
+)) {
   const attendanceHeading = useId();
   const [draft, setDraft] = useState<LessonDraft>({
     date: value?.date ?? retainedDate(date ?? today()),
@@ -81,7 +84,12 @@ export function LessonEditor({
     roster.length === originalRoster.length &&
     originalRoster.every((id) => roster.includes(id));
   const canTransfer = Boolean(
-    value && !value.cancelled && !draft.cancelled && sameRoster && roster.length
+    !attendanceOnly &&
+    value &&
+    !value.cancelled &&
+    !draft.cancelled &&
+    sameRoster &&
+    roster.length
   );
   const dayLessons = canTransfer
     ? lessons(data, draft.date, draft.date).filter(
@@ -208,6 +216,10 @@ export function LessonEditor({
       state={state}
       disabled={Boolean(studentId && !transfer)}
       build={() => {
+        if (attendanceOnly) {
+          if (problem) throw new Error(problem);
+          return { kind: "lesson", value: { ...value, attendance } };
+        }
         const subject = draft.subject.trim();
         if (!subject) throw new Error("請輸入科目或課堂名稱。");
         checkTime(draft.start, draft.end);
@@ -225,7 +237,7 @@ export function LessonEditor({
           : { kind: "lesson", value: lesson };
       }}
     >
-      {value ? (
+      {attendanceOnly ? null : value ? (
         <details
           className="group min-w-0 rounded-xl border border-border bg-surface-elevated/50"
           onInvalid={(event) => {
@@ -368,78 +380,82 @@ export function LessonEditor({
         </div>
       </fieldset>
 
-      <details className="min-w-0 rounded-xl border border-border">
-        <summary
-          className={`${disclosure} px-3 py-3 text-sm font-medium sm:px-4`}
-        >
-          更多設定{" "}
-          <span className="text-xs font-normal text-text-muted">
-            · 取消課堂{showTransfer && "、單次調班"}、備註
-            {draft.notes?.trim() && "（已有）"}
-          </span>
-          {studentId && !transfer && (
-            <span className="ml-2 text-xs text-amber-300">請選擇調往課堂</span>
-          )}
-        </summary>
-        <div className="space-y-3 border-t border-border p-3 sm:p-4">
-          <Check
-            checked={draft.cancelled}
-            onChange={(cancelled) => {
-              update({ cancelled });
-              if (cancelled) resetTransfer();
-            }}
+      {!attendanceOnly && (
+        <details className="min-w-0 rounded-xl border border-border">
+          <summary
+            className={`${disclosure} px-3 py-3 text-sm font-medium sm:px-4`}
           >
-            取消本堂課
-          </Check>
-          {showTransfer && (
-            <div className="space-y-2">
-              <div className={fieldGrid}>
-                <Select
-                  label="調班學生"
-                  options={[
-                    { value: "", label: "沒有調班" },
-                    ...rosterPeople.map((student) => ({
-                      value: student.id,
-                      label: studentLabel(student),
-                    })),
-                  ]}
-                  value={studentId}
-                  onChange={(event) => {
-                    setStudentId(event.target.value);
-                    setDestinationId("");
-                  }}
-                />
-                {studentId && (
+            更多設定{" "}
+            <span className="text-xs font-normal text-text-muted">
+              · 取消課堂{showTransfer && "、單次調班"}、備註
+              {draft.notes?.trim() && "（已有）"}
+            </span>
+            {studentId && !transfer && (
+              <span className="ml-2 text-xs text-amber-300">
+                請選擇調往課堂
+              </span>
+            )}
+          </summary>
+          <div className="space-y-3 border-t border-border p-3 sm:p-4">
+            <Check
+              checked={draft.cancelled}
+              onChange={(cancelled) => {
+                update({ cancelled });
+                if (cancelled) resetTransfer();
+              }}
+            >
+              取消本堂課
+            </Check>
+            {showTransfer && (
+              <div className="space-y-2">
+                <div className={fieldGrid}>
                   <Select
-                    label="調往課堂"
-                    required
-                    placeholder={
-                      destinations.length
-                        ? "選擇同日課堂"
-                        : "當日沒有可調往的課堂"
-                    }
-                    options={destinations.map((lesson) => ({
-                      value: lesson.id,
-                      label: `${lessonTime(lesson)} ${lesson.subject} · ${teacherName(data, actualTeacher(lesson))}`,
-                    }))}
-                    value={destination?.id ?? ""}
-                    onChange={(event) => setDestinationId(event.target.value)}
+                    label="調班學生"
+                    options={[
+                      { value: "", label: "沒有調班" },
+                      ...rosterPeople.map((student) => ({
+                        value: student.id,
+                        label: studentLabel(student),
+                      })),
+                    ]}
+                    value={studentId}
+                    onChange={(event) => {
+                      setStudentId(event.target.value);
+                      setDestinationId("");
+                    }}
                   />
+                  {studentId && (
+                    <Select
+                      label="調往課堂"
+                      required
+                      placeholder={
+                        destinations.length
+                          ? "選擇同日課堂"
+                          : "當日沒有可調往的課堂"
+                      }
+                      options={destinations.map((lesson) => ({
+                        value: lesson.id,
+                        label: `${lessonTime(lesson)} ${lesson.subject} · ${teacherName(data, actualTeacher(lesson))}`,
+                      }))}
+                      value={destination?.id ?? ""}
+                      onChange={(event) => setDestinationId(event.target.value)}
+                    />
+                  )}
+                </div>
+                {studentId && (
+                  <p className="text-xs leading-relaxed text-text-muted">
+                    儲存後，學生會從本堂移除，調往課堂的出席狀態會設為待記錄。系統會在兩堂加入調班備註。
+                  </p>
                 )}
               </div>
-              {studentId && (
-                <p className="text-xs leading-relaxed text-text-muted">
-                  儲存後，學生會從本堂移除，調往課堂的出席狀態會設為待記錄。系統會在兩堂加入調班備註。
-                </p>
-              )}
-            </div>
-          )}
-          <Notes
-            value={displayLessonNotes(draft.notes ?? "", data)}
-            onChange={(notes) => update({ notes })}
-          />
-        </div>
-      </details>
+            )}
+            <Notes
+              value={displayLessonNotes(draft.notes ?? "", data)}
+              onChange={(notes) => update({ notes })}
+            />
+          </div>
+        </details>
+      )}
     </EditorForm>
   );
 }

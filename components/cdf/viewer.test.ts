@@ -200,7 +200,7 @@ test("attendance shows records for the selected Monday to Sunday across years", 
   assert.match(html, /aria-label="上一週"/);
   assert.match(html, /aria-label="下一週"/);
   assert.match(html, />本週<\/button>/);
-  assert.match(html, />首個完整課表週<\/button>/);
+  assert.match(html, /aria-label="首個完整課表週"/);
   assert.deepEqual(
     [...html.matchAll(/<time datetime="([^"]+)"/gi)].map((match) => match[1]),
     ["2026-12-28", "2027-01-03"]
@@ -286,5 +286,58 @@ test("profile links resolve against the viewer's scoped directory", () => {
     );
     assert.match(missing, /名單中沒有顯示這位/);
     assert.doesNotMatch(missing, /<article|Piano/);
+  }
+});
+
+test("admin lesson details offer the single-day editor for recurring lessons", () => {
+  const lesson = data.lessons[0];
+  const html = renderToStaticMarkup(
+    createElement(DetailDialog, {
+      data: {
+        ...data,
+        timetable: [
+          {
+            class_id: lesson.class_id,
+            day: "Mon",
+            start: lesson.start,
+            end: lesson.end,
+            subject: lesson.subject,
+            teacher: lesson.scheduled_teacher,
+            students: [data.students[0].id],
+            from: lesson.date,
+            until: null,
+          },
+        ],
+      },
+      target: { kind: "lesson", lesson },
+      onClose() {},
+      onEdit() {},
+    })
+  );
+  assert.match(html, /編輯課堂<\/button>/);
+  assert.doesNotMatch(html, /編輯固定課堂/);
+});
+
+test("admin roll call and attendance cells offer attendance entry for saved lessons", () => {
+  const lesson = data.lessons[0];
+  for (const target of [
+    { kind: "day" as const, date: lesson.date },
+    {
+      kind: "cell" as const,
+      date: lesson.date,
+      student: data.students[0],
+      items: [{ lesson, status: "出席" }],
+    },
+  ]) {
+    const html = renderToStaticMarkup(
+      createElement(DetailDialog, {
+        data,
+        target,
+        onClose() {},
+        onEdit() {},
+      })
+    );
+    assert.match(html, /記錄出席<\/button>/);
+    assert.doesNotMatch(html, /編輯固定課堂|編輯課堂/);
   }
 });

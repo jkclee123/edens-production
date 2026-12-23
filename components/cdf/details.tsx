@@ -23,7 +23,6 @@ import {
   isDate,
   isSubstitute,
   lessonTime,
-  recurringSlot,
   scheduleTeacher,
   studentName,
   teacherName,
@@ -193,6 +192,7 @@ export function DetailDialog({
               data={data}
               lesson={item.lesson}
               item={item}
+              attendanceOnly
               student={target.student}
               onEdit={onEdit}
               attendance={attendance}
@@ -221,6 +221,7 @@ function DayLessons({
   return records.map((lesson) => (
     <LessonDetail
       key={lesson.id}
+      attendanceOnly
       data={data}
       lesson={lesson}
       onEdit={onEdit}
@@ -233,6 +234,7 @@ function LessonDetail({
   data,
   lesson,
   item,
+  attendanceOnly,
   student,
   onEdit,
   attendance,
@@ -240,6 +242,7 @@ function LessonDetail({
   data: Data;
   lesson: Lesson;
   item?: AttendanceItem;
+  attendanceOnly?: boolean;
   student?: Student;
   onEdit?: (target: EditTarget) => void;
   attendance?: AttendanceActions;
@@ -267,7 +270,7 @@ function LessonDetail({
     item && (item.historical || item.status === "待記錄")
       ? null
       : hours(lesson);
-  const slot = recurringSlot(data, lesson);
+  const recordAttendance = attendanceOnly && !lesson.cancelled;
 
   return (
     <section className="space-y-2 rounded-lg border border-border p-3">
@@ -332,31 +335,23 @@ function LessonDetail({
           />
         ))}
       {onEdit && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          <button
-            type="button"
-            className={primaryClass}
-            onClick={() => onEdit({ kind: "lesson", value: lesson })}
-          >
-            {lesson.planned ? (
-              <CalendarCheck size={14} aria-hidden="true" />
-            ) : (
-              <Pencil size={14} aria-hidden="true" />
-            )}
-            {lesson.planned ? "記錄出席" : "編輯課堂"}
-          </button>
-          {slot && (
-            <button
-              type="button"
-              className={actionClass}
-              onClick={() =>
-                onEdit({ kind: "slot", date: lesson.date, value: slot })
-              }
-            >
-              <Pencil size={14} aria-hidden="true" /> 編輯固定課堂
-            </button>
+        <button
+          type="button"
+          className={primaryClass}
+          onClick={() =>
+            onEdit({
+              kind: recordAttendance ? "attendance" : "lesson",
+              value: lesson,
+            })
+          }
+        >
+          {recordAttendance ? (
+            <CalendarCheck size={14} aria-hidden="true" />
+          ) : (
+            <Pencil size={14} aria-hidden="true" />
           )}
-        </div>
+          {recordAttendance ? "記錄出席" : "編輯課堂"}
+        </button>
       )}
     </section>
   );

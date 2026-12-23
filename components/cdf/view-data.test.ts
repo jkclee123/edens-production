@@ -13,7 +13,6 @@ import {
   displayLessonNotes,
   displaySaveError,
   monthDates,
-  recurringSlot,
   scheduleTeacher,
 } from "./view-data";
 
@@ -304,14 +303,7 @@ test("keeps zero-hour rows in monthly totals and credits only the actual teacher
   );
 });
 
-test("finds the displayed lesson's effective slot version and handles calendar bounds", () => {
-  const prior = { ...slot, from: "2029-12-31", until: "2030-01-06" };
-  const data = { ...fixture, timetable: [prior, slot] };
-  assert.equal(recurringSlot(data, saved(slot)), slot);
-  assert.equal(
-    recurringSlot(data, saved(slot, { date: "2030-01-08" })),
-    undefined
-  );
+test("month dates handle leap years and the calendar upper bound", () => {
   assert.equal(monthDates("2032-02").length, 29);
   assert.equal(monthDates("9999-12").at(-1), "9999-12-31");
 });

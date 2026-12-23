@@ -58,15 +58,17 @@ export function FilterSelect({
   options,
   value,
   onChange,
+  className = "",
 }: {
   label: string;
   options: { value: string; label: string }[];
   value: string;
   onChange: (value: string) => void;
+  className?: string;
 }) {
   return (
     <select
-      className={fieldClass}
+      className={`${fieldClass} ${className}`}
       aria-label={label}
       value={value}
       onChange={(event) => onChange(event.target.value)}
@@ -92,6 +94,7 @@ export function TeacherFilter({
   return (
     <FilterSelect
       label="篩選教師"
+      className="h-9 min-w-0 flex-1 max-sm:h-10 sm:max-w-48"
       value={value}
       onChange={onChange}
       options={[
@@ -154,49 +157,53 @@ export function PeriodControl({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <button
-        type="button"
-        className={`${actionClass} px-2`}
-        onClick={() => move(-1)}
-        aria-label={`上一${unit}`}
-      >
-        <ChevronLeft size={16} aria-hidden="true" />
-      </button>
-      <input
-        type={weekly ? "date" : "month"}
-        className={`${fieldClass} min-w-0`}
-        value={value}
-        min={weekly ? "0001-01-01" : "0001-01"}
-        max={weekly ? "9999-12-31" : "9999-12"}
-        aria-label={weekly ? "選擇日期" : "選擇月份"}
-        onChange={(event) => update(event.target.value)}
-      />
-      <button
-        type="button"
-        className={`${actionClass} px-2`}
-        onClick={() => move(1)}
-        aria-label={`下一${unit}`}
-      >
-        <ChevronRight size={16} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className={actionClass}
-        onClick={() => update(weekly ? today : today.slice(0, 7))}
-      >
-        本{unit}
-      </button>
-      {firstFullWeek && (
+    <>
+      <div className="flex min-w-0 items-center gap-1.5 max-sm:w-full max-sm:*:h-10">
+        <button
+          type="button"
+          className={`${actionClass} w-10 px-0`}
+          onClick={() => move(-1)}
+          aria-label={`上一${unit}`}
+        >
+          <ChevronLeft size={16} aria-hidden="true" />
+        </button>
+        <input
+          type={weekly ? "date" : "month"}
+          className={`${fieldClass} min-w-0 text-center max-sm:w-0 max-sm:flex-1 max-sm:px-1`}
+          value={value}
+          min={weekly ? "0001-01-01" : "0001-01"}
+          max={weekly ? "9999-12-31" : "9999-12"}
+          aria-label={weekly ? "選擇日期" : "選擇月份"}
+          onChange={(event) => update(event.target.value)}
+        />
+        <button
+          type="button"
+          className={`${actionClass} w-10 px-0`}
+          onClick={() => move(1)}
+          aria-label={`下一${unit}`}
+        >
+          <ChevronRight size={16} aria-hidden="true" />
+        </button>
         <button
           type="button"
           className={actionClass}
+          onClick={() => update(weekly ? today : today.slice(0, 7))}
+        >
+          本{unit}
+        </button>
+      </div>
+      {firstFullWeek && (
+        <button
+          type="button"
+          className={`${actionClass} max-sm:min-h-10`}
+          aria-label="首個完整課表週"
           onClick={() => update(firstFullWeek)}
         >
-          首個完整課表週
+          <span className="md:hidden">首週</span>
+          <span className="hidden md:inline">首個完整課表週</span>
         </button>
       )}
-    </div>
+    </>
   );
 }
 

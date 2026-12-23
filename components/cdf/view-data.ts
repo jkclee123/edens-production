@@ -1,5 +1,5 @@
 import { hours } from "@/lib/cdf/engine";
-import type { Data, Lesson, Slot } from "@/lib/cdf/types";
+import type { Data, Lesson } from "@/lib/cdf/types";
 
 export const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
 export const slotDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -145,16 +145,6 @@ export function orderedTeachers(data: Data) {
       Number(roster.has(b.id)) - Number(roster.has(a.id)) ||
       Number(b.active) - Number(a.active) ||
       a.name.localeCompare(b.name, "zh-Hant-HK", { numeric: true })
-  );
-}
-
-export function recurringSlot(data: Data, lesson: Lesson): Slot | undefined {
-  return data.timetable.find(
-    (slot) =>
-      slot.class_id === lesson.class_id &&
-      slot.from <= lesson.date &&
-      (!slot.until || lesson.date <= slot.until) &&
-      slotDays[dayIndex(lesson.date)] === slot.day
   );
 }
 

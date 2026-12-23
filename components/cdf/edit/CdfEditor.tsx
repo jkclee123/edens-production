@@ -20,6 +20,7 @@ export type EditTarget =
   | { kind: "student"; value?: Student }
   | { kind: "teacher"; value?: Teacher }
   | { kind: "slot"; value?: Slot; date?: string }
+  | { kind: "attendance"; value: Lesson }
   | { kind: "lesson"; value?: Lesson; date?: string };
 
 type EditorProps = {
@@ -55,6 +56,8 @@ function editorTitle(target: EditTarget) {
       return target.value ? "編輯固定課堂" : "新增固定課堂";
     case "lesson":
       return target.value ? "編輯單日課堂" : "新增單次課堂";
+    case "attendance":
+      return "記錄出席";
   }
 }
 
@@ -115,10 +118,28 @@ function EditorDialog({ data, target, onClose, onSave }: EditorProps) {
     clearError: () => setError(""),
     submit: (build) => void submit(build),
   };
+  const attendanceOnly = target.kind === "attendance";
   const info =
-    target.kind === "lesson" || target.kind === "slot"
+    target.kind === "lesson" || target.kind === "slot" || attendanceOnly
       ? target.value?.subject
       : target.value?.name;
+  const title = (
+    <h2
+      ref={heading}
+      tabIndex={-1}
+      id={titleId}
+      className={
+        attendanceOnly
+          ? "sr-only"
+          : "flex flex-wrap items-baseline gap-x-2 text-lg font-semibold outline-none"
+      }
+    >
+      {editorTitle(target)}
+      {info && (
+        <span className="text-xs font-normal text-text-muted">{info}</span>
+      )}
+    </h2>
+  );
 
   return (
     <dialog
@@ -128,31 +149,25 @@ function EditorDialog({ data, target, onClose, onSave }: EditorProps) {
         event.preventDefault();
         close();
       }}
-      className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(42rem,calc(100%-2rem))] max-w-none overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-2xl backdrop:bg-background/80 backdrop:backdrop-blur-sm open:flex open:flex-col max-sm:bottom-0 max-sm:m-0 max-sm:mt-auto max-sm:max-h-[calc(100dvh-1rem)] max-sm:w-full max-sm:rounded-b-none"
+      className={`fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(42rem,calc(100%-2rem))] max-w-none overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-2xl backdrop:bg-background/80 backdrop:backdrop-blur-sm open:flex open:flex-col ${attendanceOnly ? "" : "max-sm:bottom-0 max-sm:m-0 max-sm:mt-auto max-sm:max-h-[calc(100dvh-1rem)] max-sm:w-full max-sm:rounded-b-none"}`}
     >
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6 sm:py-4">
-        <h2
-          ref={heading}
-          tabIndex={-1}
-          id={titleId}
-          className="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold outline-none"
-        >
-          {editorTitle(target)}
-          {info && (
-            <span className="text-xs font-normal text-text-muted">{info}</span>
-          )}
-        </h2>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="關閉編輯視窗"
-          disabled={busy}
-          onClick={close}
-        >
-          <X aria-hidden="true" className="size-5" />
-        </Button>
-      </header>
+      {attendanceOnly ? (
+        title
+      ) : (
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6 sm:py-4">
+          {title}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="關閉編輯視窗"
+            disabled={busy}
+            onClick={close}
+          >
+            <X aria-hidden="true" className="size-5" />
+          </Button>
+        </header>
+      )}
       {target.kind === "student" && (
         <StudentEditor person={target.value} data={data} state={state} />
       )}
@@ -173,6 +188,14 @@ function EditorDialog({ data, target, onClose, onSave }: EditorProps) {
           date={target.date}
           data={data}
           state={state}
+        />
+      )}
+      {attendanceOnly && (
+        <LessonEditor
+          value={target.value}
+          data={data}
+          state={state}
+          attendanceOnly
         />
       )}
     </dialog>

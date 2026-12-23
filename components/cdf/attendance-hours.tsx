@@ -85,26 +85,24 @@ export function AttendancePage({
 
   return (
     <section aria-label="每週出席紀錄" className={panelClass}>
-      <div className={`${toolbarClass} justify-between`}>
-        <div className="flex flex-wrap items-center gap-2">
-          <PeriodControl
-            value={week}
-            today={today}
-            firstFullWeek={firstFullWeek}
-            onChange={onWeek}
+      <div className={`${toolbarClass} max-sm:px-3`}>
+        <PeriodControl
+          value={week}
+          today={today}
+          firstFullWeek={firstFullWeek}
+          onChange={onWeek}
+        />
+        {canEdit && (
+          <TeacherFilter
+            teachers={data.teachers}
+            value={teacherId}
+            onChange={setTeacherId}
           />
-          {canEdit && (
-            <TeacherFilter
-              teachers={data.teachers}
-              value={teacherId}
-              onChange={setTeacherId}
-            />
-          )}
-        </div>
+        )}
         {(canEdit || data.teachers.length > 0) && (
           <button
             type="button"
-            className={primaryClass}
+            className={`${primaryClass} ml-auto max-sm:min-h-10 max-sm:px-4`}
             onClick={() =>
               onDetail({
                 kind: "day",
@@ -279,7 +277,7 @@ export function HoursPage({
   return (
     <section aria-label="每月教學時數" className={panelClass}>
       <div className={`${toolbarClass} justify-between`}>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
           <PeriodControl value={month} onChange={onMonth} today={today} />
           {canEdit && (
             <SearchField label="搜尋教師" value={search} onChange={setSearch} />

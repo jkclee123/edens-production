@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Data, Lesson } from "@/lib/cdf/types";
+import { CdfEditor } from "./CdfEditor";
 import type { SaveState } from "./EditorForm";
 import { LessonEditor } from "./LessonEditor";
 
@@ -76,4 +77,33 @@ test("creating a lesson shows required fields and opens the roster picker", () =
     html.slice(firstDisclosure),
     /^<details\b[^>]*\bopen=""[^>]*>.*編輯學生名單/
   );
+});
+
+test("admin attendance keeps the attendance panel and footer for saved and planned lessons", () => {
+  for (const value of [lesson, { ...lesson, planned: true }]) {
+    const html = renderToStaticMarkup(
+      createElement(CdfEditor, {
+        data,
+        target: { kind: "attendance", value },
+        onClose() {},
+        async onSave() {},
+      })
+    );
+    const label = html.match(/aria-labelledby="([^"]+)"/)?.[1];
+    assert.ok(label);
+    assert.ok(html.includes(`id="${label}" class="sr-only"`));
+    assert.match(html, /<h3[^>]*>出席紀錄<\/h3>/);
+    assert.match(html, /aria-label="全班點名"/);
+    assert.match(html, /aria-label="學生甲（F\.1）的出席狀態"/);
+    assert.match(html, /本堂教學時數/);
+    assert.match(html, /編輯學生名單/);
+    assert.match(html, />關閉<\/button>/);
+    assert.match(html, />儲存<\/button>/);
+    assert.match(html, /\binset-0 m-auto\b/);
+    assert.match(html, /\boverflow-y-auto\b/);
+    assert.doesNotMatch(
+      html,
+      /<header\b|max-sm:mt-auto|編輯課堂資料|科目／課堂名稱|更多設定|取消本堂課|單次調班|備註/
+    );
+  }
 });

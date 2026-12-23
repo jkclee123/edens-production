@@ -68,7 +68,7 @@ export function SchedulePage({
   return (
     <section className={panelClass} aria-label="每週課堂時間表">
       <div className={`${toolbarClass} justify-between`}>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
           <PeriodControl
             value={week}
             today={today}
