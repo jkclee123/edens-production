@@ -14,9 +14,17 @@ http.route({
     if (!key || request.headers.get("Authorization") !== `Bearer ${key}`) {
       return new Response(null, { status: 403 });
     }
-    const { email, operation, revision, previouslyEditable, acceptDelta, change } =
-      await request.json();
     try {
+      const {
+        email,
+        operation,
+        revision,
+        previouslyEditable,
+        acceptDelta,
+        change,
+        teacherId,
+        userId,
+      } = await request.json();
       if (operation === "read") {
         const result = await ctx.runQuery(internal.cdf.read, {
           email,
@@ -32,6 +40,23 @@ http.route({
       if (operation === "save") {
         await ctx.runMutation(internal.cdf.save, { email, revision, change });
         return Response.json({ ok: true });
+      }
+      if (operation === "assignments") {
+        const result = await ctx.runQuery(internal.cdfAssignments.list, {
+          email,
+        });
+        return Response.json(result, {
+          headers: { "Cache-Control": "no-store" },
+        });
+      }
+      if (operation === "assignTeacher") {
+        const result = await ctx.runMutation(internal.cdfAssignments.assign, {
+          email,
+          revision,
+          teacherId,
+          userId,
+        });
+        return Response.json(result);
       }
       return new Response(null, { status: 400 });
     } catch (err) {

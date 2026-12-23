@@ -3,13 +3,14 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { useQuery, useMutation } from "convex/react";
+import { CdfTeacherAssignments } from "@/components/settings/CdfTeacherAssignments";
 import { api } from "@/convex/_generated/api";
 import { Loading } from "@/components/Loading";
 import { Input, Button, DailyVerseDivider } from "@/components/ui";
 import { useUserEmail } from "@/lib/hooks/useUserEmail";
 
 export default function ProfilePage() {
-  const { status } = useSession();
+  const { data: session, status } = useSession();
   const userEmail = useUserEmail();
   const user = useQuery(api.users.getCurrent, { userEmail });
   const updateName = useMutation(api.users.updateName);
@@ -172,6 +173,7 @@ export default function ProfilePage() {
           </div>
         </div>
       </div>
+      {session?.isCdfEditor && <CdfTeacherAssignments />}
     </div>
   );
 }

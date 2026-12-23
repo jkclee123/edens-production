@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useSelectedLayoutSegment } from "next/navigation";
+import { useSession } from "next-auth/react";
 import {
   CalendarCheck,
   CalendarDays,
@@ -14,6 +15,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -22,6 +24,7 @@ import { CdfEditor, type EditTarget } from "./edit/CdfEditor";
 import { DetailDialog, type DetailTarget } from "./details";
 import { today as hongKongToday } from "@/lib/cdf/engine";
 import type { Change, Data } from "@/lib/cdf/types";
+import { normalizeEmail } from "@/lib/normalizeEmail";
 import {
   displayDate,
   displayMonth,
@@ -33,6 +36,7 @@ import { Loading } from "@/components/Loading";
 import { ErrorState } from "@/components/ErrorState";
 import {
   resolveSnapshot,
+  resolveViewerDetail,
   type Snapshot,
   type SnapshotResponse,
 } from "./workspace-data";
@@ -69,6 +73,25 @@ export function useCdfWorkspace() {
 }
 
 export function CdfWorkspace({ children }: { children: ReactNode }) {
+  const { data: session, status } = useSession();
+  if (status === "loading") return <Loading message="載入課務紀錄..." />;
+  const email = session?.user?.email;
+  if (!email) {
+    return (
+      <ErrorState
+        title="無法載入資料"
+        message="未能存取 CDF 課務紀錄，請重新登入或聯絡管理員。"
+      />
+    );
+  }
+  return (
+    <SignedInWorkspace key={normalizeEmail(email)}>
+      {children}
+    </SignedInWorkspace>
+  );
+}
+
+function SignedInWorkspace({ children }: { children: ReactNode }) {
   const segment = useSelectedLayoutSegment();
   const section: CdfSection =
     segment && Object.hasOwn(sections, segment)
@@ -124,7 +147,7 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
     try {
       const known = current.current;
       const query = known
-        ? `?revision=${known.revision}&canEdit=${known.canEdit}&delta=1`
+        ? `?revision=${encodeURIComponent(known.revision)}&canEdit=${known.canEdit}${known.canEdit ? "&delta=1" : ""}`
         : "";
       const response = await fetch(`/api/cdf${query}`, {
         cache: "no-store",
@@ -143,7 +166,8 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
       const payload: SnapshotResponse = await response.json();
       if (active.signal.aborted) return;
       if (known?.canEdit && !payload.canEdit) {
-        if (modal.current === "edit") dismissModal();
+        if (modal.current) dismissModal();
+        applySnapshot(null);
         setMessage("");
       }
       if (
@@ -180,6 +204,9 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", onFocus);
       read.current?.abort();
       read.current = null;
+      current.current = null;
+      modal.current = null;
+      opener.current = null;
     };
   }, [refresh]);
 
@@ -187,6 +214,18 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
     dismissModal();
     void refresh();
   }, [dismissModal, refresh]);
+
+  const detailTarget = useMemo(() => {
+    if (!snapshot || !detail || snapshot.canEdit !== detail.snapshot.canEdit)
+      return null;
+    return snapshot.canEdit
+      ? detail.target
+      : resolveViewerDetail(snapshot, detail.snapshot, detail.target);
+  }, [snapshot, detail]);
+
+  useEffect(() => {
+    if (detail && !detailTarget) dismissModal();
+  }, [detail, detailTarget, dismissModal]);
 
   useEffect(() => {
     if (lastPath.current !== pathname) {
@@ -265,6 +304,8 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
   const month = periodMonth || today.slice(0, 7);
   const week = periodWeek || (today ? monday(today) : "");
   const weekLast = week ? shiftDate(week, 6) : "";
+  const unassigned =
+    snapshot?.canEdit === false && !snapshot.data.teachers.length;
   const context =
     section === "schedule" && week
       ? `${displayDate(week, true)} 至 ${displayDate(weekLast, week.slice(0, 4) !== weekLast.slice(0, 4))}`
@@ -311,7 +352,9 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
         <h1 className="font-display text-2xl font-bold tracking-tight md:text-3xl">
           {sections[section].label}
         </h1>
-        {context && <p className="mt-1 text-sm text-text-muted">{context}</p>}
+        {context && !unassigned && (
+          <p className="mt-1 text-sm text-text-muted">{context}</p>
+        )}
       </header>
       {snapshot && error && (
         <p
@@ -329,8 +372,18 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
           {message}
         </p>
       )}
-      {workspace ? (
-        <WorkspaceContext.Provider value={workspace}>
+      {unassigned ? (
+        <p
+          role="status"
+          className="rounded-xl border border-border bg-surface px-4 py-5 text-sm text-text-muted"
+        >
+          此帳戶尚未分配教師。請聯絡管理員完成分配。
+        </p>
+      ) : workspace ? (
+        <WorkspaceContext.Provider
+          key={workspace.canEdit ? "editor" : workspace.data.teachers[0]?.id}
+          value={workspace}
+        >
           {children}
         </WorkspaceContext.Provider>
       ) : error ? (
@@ -340,10 +393,10 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
       ) : (
         <Loading message="載入課務紀錄..." />
       )}
-      {snapshot && detail && (
+      {snapshot && detail && detailTarget && (
         <DetailDialog
-          data={detail.snapshot.data}
-          target={detail.target}
+          data={snapshot.canEdit ? detail.snapshot.data : snapshot.data}
+          target={detailTarget}
           onClose={closeModal}
           onEdit={
             snapshot.canEdit

@@ -30,7 +30,13 @@ import {
 
 export type DetailTarget =
   | { kind: "lesson"; lesson: Lesson }
-  | { kind: "cell"; student: Student; date: string; items: AttendanceItem[] }
+  | {
+      kind: "cell";
+      student: Student;
+      date: string;
+      items: AttendanceItem[];
+      lessonId?: string;
+    }
   | { kind: "day"; date: string };
 
 export function LessonButton({

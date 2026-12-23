@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveSnapshot, type Snapshot } from "./workspace-data";
+import type { Lesson } from "@/lib/cdf/types";
+import {
+  resolveSnapshot,
+  resolveViewerDetail,
+  type Snapshot,
+} from "./workspace-data";
 
 const base: Snapshot = {
   revision: 12,
@@ -48,14 +53,137 @@ test("applies replacements and appends by position without copying untouched row
   assert.equal(base.data.students[0].active, true);
 });
 
-test("accepts a full snapshot and preserves data for a delta with only a role change", () => {
+test("replaces a full snapshot when switching roles and only accepts editor deltas", () => {
   assert.equal(resolveSnapshot(null, base), base);
   assert.equal(resolveSnapshot({ ...base, revision: 9 }, base), base);
-  const next = resolveSnapshot(base, {
-    revision: base.revision,
+  const restricted = {
+    revision: "T1:12",
     canEdit: false,
-    delta: { students: [] },
+    data: { ...base.data, students: [base.data.students[0]] },
+  } satisfies Snapshot;
+  assert.equal(resolveSnapshot(base, restricted), restricted);
+  assert.throws(() =>
+    resolveSnapshot(base, { revision: 12, canEdit: false, delta: {} })
+  );
+  assert.throws(() =>
+    resolveSnapshot(restricted, { revision: 12, canEdit: true, delta: {} })
+  );
+});
+
+const date = "2026-10-05";
+const lesson: Lesson = {
+  id: `${date}:C1`,
+  class_id: "C1",
+  date,
+  subject: "Math",
+  start: "09:00",
+  end: "10:00",
+  scheduled_teacher: "T1",
+  attendance: { S1: "出席" },
+  cancelled: false,
+};
+const viewer = {
+  revision: "T1:12",
+  canEdit: false,
+  data: { ...base.data, students: [base.data.students[0]], lessons: [lesson] },
+} satisfies Snapshot;
+
+test("viewer lesson details follow refreshes and close when the lesson or assignment disappears", () => {
+  const target = { kind: "lesson", lesson } as const;
+  const changed = { ...lesson, subject: "English" };
+  const next = {
+    ...viewer,
+    revision: "T1:13",
+    data: { ...viewer.data, lessons: [changed] },
+  };
+  assert.deepEqual(resolveViewerDetail(next, viewer, target), {
+    kind: "lesson",
+    lesson: changed,
   });
-  assert.equal(next.canEdit, false);
-  assert.equal(next.data, base.data);
+  assert.equal(
+    resolveViewerDetail(
+      {
+        ...next,
+        data: { ...next.data, lessons: [] },
+      },
+      viewer,
+      target
+    ),
+    null
+  );
+  assert.equal(
+    resolveViewerDetail(
+      {
+        ...next,
+        revision: "T2:13",
+        data: {
+          ...next.data,
+          teachers: [{ id: "T2", name: "New teacher", active: true }],
+        },
+      },
+      viewer,
+      target
+    ),
+    null
+  );
+  assert.equal(
+    resolveViewerDetail(
+      {
+        ...next,
+        revision: ":13",
+        data: { ...next.data, teachers: [] },
+      },
+      viewer,
+      target
+    ),
+    null
+  );
+});
+
+test("viewer attendance dialogs refresh the day and preserve a selected lesson from student history", () => {
+  const student = { ...viewer.data.students[0], name: "Updated" };
+  const changed: Lesson = { ...lesson, attendance: { S1: "缺席" } };
+  const added: Lesson = {
+    ...lesson,
+    id: `${date}:C2`,
+    class_id: "C2",
+    start: "10:00",
+    end: "11:00",
+  };
+  const next = {
+    ...viewer,
+    revision: "T1:13",
+    data: { ...viewer.data, students: [student], lessons: [changed, added] },
+  };
+  const target = {
+    kind: "cell",
+    student: viewer.data.students[0],
+    date,
+    items: [{ lesson, status: "出席" }],
+  } satisfies Parameters<typeof resolveViewerDetail>[2];
+  assert.deepEqual(resolveViewerDetail(next, viewer, target), {
+    ...target,
+    student,
+    items: [
+      { lesson: changed, status: "缺席" },
+      { lesson: added, status: "出席" },
+    ],
+  });
+  const selected = { ...target, lessonId: lesson.id };
+  assert.deepEqual(resolveViewerDetail(next, viewer, selected), {
+    ...selected,
+    student,
+    items: [{ lesson: changed, status: "缺席" }],
+  });
+  assert.equal(
+    resolveViewerDetail(
+      {
+        ...next,
+        data: { ...next.data, lessons: [added] },
+      },
+      viewer,
+      selected
+    ),
+    null
+  );
 });

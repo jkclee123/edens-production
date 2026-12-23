@@ -56,7 +56,8 @@ export function AttendancePage({
   canEdit: boolean;
   onDetail: (target: DetailTarget) => void;
 }) {
-  const [teacherId, setTeacherId] = useState("");
+  const [selectedTeacher, setTeacherId] = useState("");
+  const teacherId = canEdit ? selectedTeacher : "";
   const { days, index } = useMemo(() => {
     const days = monthDates(month);
     return {
@@ -84,11 +85,13 @@ export function AttendancePage({
       <div className={`${toolbarClass} justify-between`}>
         <div className="flex flex-wrap items-center gap-2">
           <PeriodControl value={month} onChange={onMonth} today={today} />
-          <TeacherFilter
-            teachers={data.teachers}
-            value={teacherId}
-            onChange={setTeacherId}
-          />
+          {canEdit && (
+            <TeacherFilter
+              teachers={data.teachers}
+              value={teacherId}
+              onChange={setTeacherId}
+            />
+          )}
         </div>
         {canEdit && (
           <button
@@ -219,8 +222,15 @@ function AttendanceCell({
   );
 }
 
-export function HoursPage({ data, month, today, onMonth }: MonthProps) {
-  const [search, setSearch] = useState("");
+export function HoursPage({
+  data,
+  month,
+  today,
+  onMonth,
+  canEdit,
+}: MonthProps & { canEdit: boolean }) {
+  const [teacherSearch, setSearch] = useState("");
+  const search = canEdit ? teacherSearch : "";
   const dates = useMemo(() => monthDates(month), [month]);
   const ordered = useMemo(() => orderedTeachers(data), [data]);
   const { byTeacher, missing } = useMemo(() => {
@@ -263,13 +273,15 @@ export function HoursPage({ data, month, today, onMonth }: MonthProps) {
       <div className={`${toolbarClass} justify-between`}>
         <div className="flex flex-wrap items-center gap-2">
           <PeriodControl value={month} onChange={onMonth} today={today} />
-          <SearchField label="搜尋教師" value={search} onChange={setSearch} />
+          {canEdit && (
+            <SearchField label="搜尋教師" value={search} onChange={setSearch} />
+          )}
         </div>
         <p
           aria-live="polite"
           className="flex items-center gap-2 px-1 text-sm text-text-muted"
         >
-          {search.trim() ? "篩選後" : "全體教師"}合計{" "}
+          {canEdit && (search.trim() ? "篩選後" : "全體教師")}合計{" "}
           <strong className="font-mono text-lg text-foreground">
             {formatNumber(total)}
           </strong>{" "}

@@ -50,7 +50,8 @@ export function SchedulePage({
   onDetail: (target: DetailTarget) => void;
   onEdit: (target: EditTarget) => void;
 }) {
-  const [teacherId, setTeacherId] = useState("");
+  const [selectedTeacher, setTeacherId] = useState("");
+  const teacherId = canEdit ? selectedTeacher : "";
   const days = Array.from({ length: 7 }, (_, offset) =>
     shiftDate(week, offset)
   );
@@ -81,11 +82,13 @@ export function SchedulePage({
             firstFullWeek={firstFullWeek}
             onChange={onWeek}
           />
-          <TeacherFilter
-            teachers={data.teachers}
-            value={teacherId}
-            onChange={setTeacherId}
-          />
+          {canEdit && (
+            <TeacherFilter
+              teachers={data.teachers}
+              value={teacherId}
+              onChange={setTeacherId}
+            />
+          )}
         </div>
         {canEdit && (
           <div className="flex flex-wrap items-center gap-2">

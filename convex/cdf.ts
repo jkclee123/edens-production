@@ -4,6 +4,7 @@ import { today } from "../lib/cdf/engine.js";
 import type { Change, Data } from "../lib/cdf/types";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { requireCdfAccess } from "./cdfAuth";
+import { emptyCdfData, filterCdfForTeacher } from "./cdfPrivacy";
 import {
   loadCdfData,
   loadCdfDelta,
@@ -17,18 +18,32 @@ const access = { email: v.string() };
 export const read = internalQuery({
   args: {
     ...access,
-    revision: v.optional(v.number()),
+    revision: v.optional(v.union(v.number(), v.string())),
     previouslyEditable: v.optional(v.boolean()),
     acceptDelta: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const canEdit = await requireCdfAccess(ctx, args);
+    const access = await requireCdfAccess(ctx, args);
     const state = await ctx.db.query("cdfState").unique();
     const knownRevision = args.revision;
+    if (!access.canEdit) {
+      const { teacherId } = access;
+      // Numeric viewer revisions came from unscoped snapshots. A revision
+      // also identifies the viewer's scope when an account changes.
+      const revision = `viewer:${teacherId ?? ""}:${state?.revision ?? 0}`;
+      if (args.previouslyEditable === false && knownRevision === revision)
+        return null;
+
+      const data = teacherId
+        ? filterCdfForTeacher((await loadCdfData(ctx.db)).data, teacherId)
+        : emptyCdfData;
+      return { data, revision, canEdit: false };
+    }
+
     if (
       state &&
-      knownRevision !== undefined &&
-      args.previouslyEditable === canEdit
+      typeof knownRevision === "number" &&
+      args.previouslyEditable === true
     ) {
       if (state.revision === knownRevision) return null;
       if (
@@ -41,13 +56,13 @@ export const read = internalQuery({
       ) {
         return {
           revision: state.revision,
-          canEdit,
+          canEdit: true,
           delta: await loadCdfDelta(ctx.db, knownRevision),
         };
       }
     }
     const { data } = await loadCdfData(ctx.db);
-    return { data, revision: state?.revision ?? 0, canEdit };
+    return { data, revision: state?.revision ?? 0, canEdit: true };
   },
 });
 

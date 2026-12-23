@@ -29,32 +29,62 @@ async function handle(request: Request) {
       return failure(415, "請求格式錯誤。");
     }
     const input = await request.json().catch(() => null);
-    if (!Number.isSafeInteger(input?.revision) || !input?.change?.kind) {
+    if (!Number.isSafeInteger(input?.revision)) {
       return failure(400, "課務資料格式錯誤。");
     }
-    payload = {
-      ...identity,
-      operation: "save",
-      revision: input.revision,
-      change: input.change,
-    };
+    if (input.operation === "assignTeacher") {
+      if (
+        typeof input.teacherId !== "string" ||
+        !input.teacherId ||
+        (input.userId !== null &&
+          (typeof input.userId !== "string" || !input.userId))
+      ) {
+        return failure(400, "教師連結資料格式錯誤。");
+      }
+      payload = {
+        ...identity,
+        operation: "assignTeacher",
+        revision: input.revision,
+        teacherId: input.teacherId,
+        userId: input.userId,
+      };
+    } else {
+      if (!input?.change?.kind) return failure(400, "課務資料格式錯誤。");
+      payload = {
+        ...identity,
+        operation: "save",
+        revision: input.revision,
+        change: input.change,
+      };
+    }
   } else {
     const params = new URL(request.url).searchParams;
-    const revision = Number(params.get("revision"));
-    const lastRole = params.get("canEdit");
-    payload = {
-      ...identity,
-      operation: "read",
-      ...(Number.isSafeInteger(revision) &&
-      revision > 0 &&
-      (lastRole === "true" || lastRole === "false")
-        ? {
-            revision,
-            previouslyEditable: lastRole === "true",
-            ...(params.get("delta") === "1" && { acceptDelta: true }),
-          }
-        : {}),
-    };
+    if (params.get("operation") === "assignments") {
+      payload = { ...identity, operation: "assignments" };
+    } else {
+      const token = params.get("revision");
+      const lastRole = params.get("canEdit");
+      const editorRevision = Number(token);
+      const revision =
+        lastRole === "true" &&
+        Number.isSafeInteger(editorRevision) &&
+        editorRevision > 0
+          ? editorRevision
+          : lastRole === "false" &&
+              token &&
+              !Number.isSafeInteger(editorRevision)
+            ? token
+            : undefined;
+      payload = {
+        ...identity,
+        operation: "read",
+        ...(revision !== undefined && {
+          revision,
+          previouslyEditable: lastRole === "true",
+          ...(params.get("delta") === "1" && { acceptDelta: true }),
+        }),
+      };
+    }
   }
 
   try {
@@ -79,7 +109,15 @@ async function handle(request: Request) {
       return failure(400, body.error || "請檢查課務資料。");
     }
     if (!upstream.ok) return failure(502, "暫時未能處理課務紀錄。");
-    return Response.json(await upstream.json(), { headers: responseHeaders });
+    const body = await upstream.json();
+    if (
+      payload.operation === "read" &&
+      body?.canEdit === false &&
+      typeof body.revision !== "string"
+    ) {
+      return failure(503, "課務系統暫時無法提供教師紀錄。");
+    }
+    return Response.json(body, { headers: responseHeaders });
   } catch {
     return failure(502, "無法連接課務系統，請稍後再試。");
   }

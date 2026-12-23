@@ -20,6 +20,12 @@ export default defineSchema({
     .index("by_position", ["position"])
     .index("by_person_id", ["value.id"])
     .index("by_changed_revision", ["changedRevision"]),
+  cdfTeacherAssignments: defineTable({
+    teacherId: v.string(),
+    normalizedEmail: v.string(),
+  })
+    .index("by_teacherId", ["teacherId"])
+    .index("by_normalizedEmail", ["normalizedEmail"]),
   cdfTimetable: defineTable({ ...cdfRow, value: slot })
     .index("by_position", ["position"])
     .index("by_day_position", ["value.day", "position"])

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test:cdf": "bun test tests/cdf-access.test.js components/cdf/ && node --test lib/cdf/engine.test.mjs scripts/migrate-cdf.test.mjs",
+    "test:cdf": "bun test --isolate tests/cdf-*.test.js components/cdf/ && node --test lib/cdf/engine.test.mjs scripts/migrate-cdf.test.mjs",
     "convex:dev": "convex dev",
     "convex:deploy": "convex deploy"
   },

@@ -2,6 +2,7 @@ import { afterEach, expect, mock, test } from "bun:test";
 import { convexTest } from "convex-test";
 import { internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
+import { week, totals } from "../lib/cdf/engine";
 
 let signedIn;
 mock.module("@/auth", () => ({ auth: async () => signedIn }));
@@ -9,6 +10,7 @@ const { GET, POST } = await import("../app/api/cdf/route");
 
 const editor = "jkclee123@gmail.com";
 const viewer = "viewer@example.org";
+const alternateViewer = "alternate@example.org";
 const key = "test-only";
 const origin = "https://example.org";
 const env = {
@@ -44,6 +46,7 @@ async function setup(seed = data, transactionLimits) {
     modules: {
       "./_generated/api.js": () => import("../convex/_generated/api"),
       "./cdf.ts": () => import("../convex/cdf"),
+      "./cdfAssignments.ts": () => import("../convex/cdfAssignments"),
       "./cdfMigration.ts": () => import("../convex/cdfMigration"),
       "./crewEmails.ts": () => import("../convex/crewEmails"),
       "./http.ts": () => import("../convex/http"),
@@ -56,7 +59,7 @@ async function setup(seed = data, transactionLimits) {
     expect(url).toBe("https://example.convex.site/cdf");
     return t.fetch("/cdf", options);
   };
-  for (const email of [editor, viewer])
+  for (const email of [editor, viewer, alternateViewer])
     await t.mutation(internal.crewEmails.add, { email });
   await t.mutation(internal.cdfMigration.seed, { data: seed });
   return t;
@@ -72,6 +75,62 @@ function save(overrides = {}, from = origin) {
   );
 }
 const read = (query = "") => GET(new Request(origin + "/api/cdf" + query));
+
+test("the settings API uses the session for assignments and enforces same-origin writes", async () => {
+  const t = await setup({ ...data, teachers: [edit.value] });
+  const userId = await t.run((ctx) =>
+    ctx.db.insert("users", {
+      name: "Viewer",
+      email: viewer,
+      normalizedEmail: viewer,
+      createdAt: 1,
+      lastSeenAt: 1,
+    })
+  );
+  const list = () => read(`?operation=assignments&email=${editor}`);
+  const link = (from = origin) =>
+    save(
+      {
+        operation: "assignTeacher",
+        email: editor,
+        teacherId: edit.value.id,
+        userId,
+        change: undefined,
+      },
+      from
+    );
+  signedIn = { user: { email: viewer } };
+  expect((await list()).status).toBe(403);
+  expect((await link()).status).toBe(403);
+  const before = await (await read()).json();
+  expect(before.data.teachers).toEqual([]);
+
+  signedIn = { user: { email: editor } };
+  expect((await (await list()).json()).users[0].id).toBe(userId);
+  expect((await link("https://other.example.org")).status).toBe(403);
+  expect(await (await link()).json()).toEqual({ revision: 2 });
+  expect((await (await list()).json()).teachers[0].assignedEmail).toBe(viewer);
+
+  signedIn = { user: { email: viewer } };
+  const updated = await read(
+    `?canEdit=false&revision=${encodeURIComponent(before.revision)}`
+  );
+  expect((await updated.json()).data.teachers).toEqual([edit.value]);
+});
+
+test("the web API blocks unfiltered viewer snapshots from an older backend", async () => {
+  await setup();
+  signedIn = { user: { email: viewer } };
+  globalThis.fetch = async () =>
+    Response.json({
+      data: { teachers: [edit.value] },
+      revision: 1,
+      canEdit: false,
+    });
+  const response = await read();
+  expect(response.status).toBe(503);
+  expect(await response.text()).not.toContain(edit.value.id);
+});
 
 test("CDF enforces both server credentials and active crew membership", async () => {
   const t = await setup();
@@ -89,11 +148,14 @@ test("CDF enforces both server credentials and active crew membership", async ()
   signedIn = { user: { email: viewer } };
   const response = await read();
   expect(response.headers.get("cache-control")).toContain("no-store");
-  expect((await response.json()).canEdit).toBe(false);
+  const snapshot = await response.json();
+  expect(snapshot).toEqual({ data, revision: "viewer::1", canEdit: false });
   expect((await save({ email: editor, canEdit: true })).status).toBe(403);
-  const poll = () =>
-    GET(new Request(origin + "/api/cdf?revision=1&canEdit=false"));
+  const poll = () => read(`?revision=${snapshot.revision}&canEdit=false`);
   expect((await poll()).status).toBe(204);
+  expect(await (await read("?revision=1&canEdit=false")).json()).toEqual(
+    snapshot
+  );
   signedIn = { user: { email: editor } };
   expect((await (await poll()).json()).canEdit).toBe(true);
   signedIn = { user: { email: viewer } };
@@ -142,7 +204,11 @@ test("opted-in polls coalesce position-based changes and check access on every r
     { ...full, canEdit: true }
   );
   signedIn = { user: { email: viewer } };
-  expect(await (await read(query)).json()).toEqual({ ...full, canEdit: false });
+  expect(await (await read(query)).json()).toEqual({
+    data,
+    revision: "viewer::4",
+    canEdit: false,
+  });
   const viewerId = (await t.query(internal.crewEmails.list, {})).find(
     (r) => r.email === viewer
   )._id;
@@ -233,6 +299,183 @@ function lesson(class_id, date, start, end, attendance) {
     cancelled: false,
   };
 }
+
+test("viewer reads scope every bucket and dated substitutions to the signed-in teacher", async () => {
+  const original = edit.value;
+  const substitute = { id: "T002", name: "Substitute", active: true };
+  const other = { id: "T003", name: "Unrelated teacher", active: true };
+  const originalStudent = { ...student, id: "S002", name: "Original roster" };
+  const substituteStudent = {
+    ...student,
+    id: "S003",
+    name: "Substitute roster",
+  };
+  const otherStudent = { ...student, id: "S004", name: "Unrelated roster" };
+  const originalSlot = slot("C1", "09:00", "10:00", [
+    student.id,
+    originalStudent.id,
+  ]);
+  const substituteSlot = {
+    ...slot("C2", "10:00", "11:00", [substituteStudent.id]),
+    teacher: substitute.id,
+  };
+  const otherSlot = {
+    ...slot("C3", "11:00", "12:00", [otherStudent.id]),
+    teacher: other.id,
+  };
+  const substituted = {
+    ...lesson("C1", lessonDate, "09:00", "10:00", { [student.id]: "出席" }),
+    actual_teacher: substitute.id,
+    notes: `Transfer from ${other.name} with ${otherStudent.name}`,
+  };
+  const originalHours = { teacher_id: original.id, date: otherDate, hours: 1 };
+  const substituteHours = {
+    teacher_id: substitute.id,
+    date: otherDate,
+    hours: 2,
+  };
+  const historical = {
+    date: "2026-12-01",
+    attendance: {
+      [student.id]: "老師請假",
+      [originalStudent.id]: "老師請假",
+      [substituteStudent.id]: "出席",
+      [otherStudent.id]: "缺席",
+    },
+    absent_teachers: {
+      [student.id]: other.id,
+      [originalStudent.id]: original.id,
+    },
+  };
+  const fullData = {
+    teachers: [original, substitute, other],
+    students: [
+      {
+        ...student,
+        original_schedule: { Tuesday: `${other.name} ${otherSlot.class_id}` },
+      },
+      originalStudent,
+      substituteStudent,
+      otherStudent,
+    ],
+    timetable: [originalSlot, substituteSlot, otherSlot],
+    lessons: [substituted],
+    historical_hours: [
+      originalHours,
+      substituteHours,
+      { ...substituteHours, teacher_id: other.id },
+    ],
+    historical_attendance: [historical],
+  };
+  const t = await setup(fullData);
+  await t.run(async (ctx) => {
+    await ctx.db.insert("cdfTeacherAssignments", {
+      teacherId: original.id,
+      normalizedEmail: viewer,
+    });
+    await ctx.db.insert("cdfTeacherAssignments", {
+      teacherId: substitute.id,
+      normalizedEmail: alternateViewer,
+    });
+  });
+
+  signedIn = { user: { email: ` ${viewer.toUpperCase()} ` } };
+  const originalResponse = await read(
+    `?email=${editor}&teacherId=${other.id}&revision=1&canEdit=false&delta=1`
+  );
+  expect(originalResponse.status).toBe(200);
+  const scoped = await originalResponse.json();
+  expect(scoped).toEqual({
+    revision: "viewer:T001:1",
+    canEdit: false,
+    data: {
+      teachers: [original],
+      students: [student, originalStudent],
+      timetable: [
+        { ...originalSlot, until: "2026-12-07" },
+        { ...originalSlot, from: "2026-12-09" },
+      ],
+      lessons: [],
+      historical_hours: [originalHours],
+      historical_attendance: [
+        {
+          date: historical.date,
+          attendance: { [originalStudent.id]: "老師請假" },
+          absent_teachers: { [originalStudent.id]: original.id },
+        },
+      ],
+    },
+  });
+  expect(week(scoped.data, "2026-12-07")).toEqual([]);
+  expect(
+    week(scoped.data, "2026-12-14").map(({ class_id }) => class_id)
+  ).toEqual(["C1"]);
+  const originalPoll = `?revision=${scoped.revision}&canEdit=false&delta=1`;
+  expect((await read(originalPoll)).status).toBe(204);
+
+  signedIn = { user: { email: alternateViewer } };
+  const substituteResponse = await read(originalPoll);
+  expect(substituteResponse.status).toBe(200);
+  const alternate = await substituteResponse.json();
+  const { notes, ...taughtLesson } = substituted;
+  expect(JSON.stringify(alternate)).not.toContain(notes);
+  expect(alternate).toEqual({
+    revision: "viewer:T002:1",
+    canEdit: false,
+    data: {
+      teachers: [substitute],
+      students: [student, substituteStudent],
+      timetable: [substituteSlot],
+      lessons: [{ ...taughtLesson, scheduled_teacher: substitute.id }],
+      historical_hours: [substituteHours],
+      historical_attendance: [],
+    },
+  });
+  expect(totals(alternate.data, "2026-12")).toEqual([
+    { teacher_id: substitute.id, date: lessonDate, hours: 1, source: "lesson" },
+    { ...substituteHours, source: "historical" },
+  ]);
+
+  signedIn = { user: { email: editor } };
+  expect(await (await read()).json()).toEqual({
+    data: fullData,
+    revision: 1,
+    canEdit: true,
+  });
+  expect(
+    (
+      await save({
+        change: {
+          kind: "student",
+          value: { ...otherStudent, name: "Unrelated update" },
+        },
+      })
+    ).status
+  ).toBe(200);
+  signedIn = { user: { email: alternateViewer } };
+  const updated = await read(
+    `?revision=${alternate.revision}&canEdit=false&delta=1`
+  );
+  expect(await updated.json()).toEqual({
+    ...alternate,
+    revision: "viewer:T002:2",
+  });
+
+  await t.run(async (ctx) => {
+    const assignment = await ctx.db
+      .query("cdfTeacherAssignments")
+      .withIndex("by_normalizedEmail", (q) =>
+        q.eq("normalizedEmail", alternateViewer)
+      )
+      .unique();
+    await ctx.db.delete("cdfTeacherAssignments", assignment._id);
+    const state = await ctx.db.query("cdfState").unique();
+    await ctx.db.patch("cdfState", state._id, { revision: 3 });
+  });
+  expect(
+    await (await read("?revision=viewer:T002:2&canEdit=false&delta=1")).json()
+  ).toEqual({ data, revision: "viewer::3", canEdit: false });
+});
 
 test("scoped lesson and transfer saves fit a tight read limit and preserve stored positions", async () => {
   const t = await setup(

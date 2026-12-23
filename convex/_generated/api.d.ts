@@ -10,8 +10,10 @@
 
 import type * as _auth from "../_auth.js";
 import type * as cdf from "../cdf.js";
+import type * as cdfAssignments from "../cdfAssignments.js";
 import type * as cdfAuth from "../cdfAuth.js";
 import type * as cdfMigration from "../cdfMigration.js";
+import type * as cdfPrivacy from "../cdfPrivacy.js";
 import type * as cdfStore from "../cdfStore.js";
 import type * as cdfValidators from "../cdfValidators.js";
 import type * as crewEmails from "../crewEmails.js";
@@ -35,8 +37,10 @@ import type {
 declare const fullApi: ApiFromModules<{
   _auth: typeof _auth;
   cdf: typeof cdf;
+  cdfAssignments: typeof cdfAssignments;
   cdfAuth: typeof cdfAuth;
   cdfMigration: typeof cdfMigration;
+  cdfPrivacy: typeof cdfPrivacy;
   cdfStore: typeof cdfStore;
   cdfValidators: typeof cdfValidators;
   crewEmails: typeof crewEmails;

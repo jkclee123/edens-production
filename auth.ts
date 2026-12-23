@@ -3,6 +3,13 @@ import Google from "next-auth/providers/google";
 import { api } from "@/convex/_generated/api";
 import { normalizeEmail } from "@/lib/normalizeEmail";
 import { getConvexClient } from "@/lib/convexHttp";
+import { CDF_EDITOR_EMAIL } from "@/lib/cdf/editor";
+
+declare module "next-auth" {
+  interface Session {
+    isCdfEditor?: boolean;
+  }
+}
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   providers: [
@@ -62,6 +69,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async session({ session, token }) {
       if (session.user && token.email) {
         session.user.email = token.email as string;
+        session.isCdfEditor = normalizeEmail(token.email) === CDF_EDITOR_EMAIL;
       }
       return session;
     },

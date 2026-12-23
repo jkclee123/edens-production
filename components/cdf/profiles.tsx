@@ -83,7 +83,9 @@ export function ProfilesPage({
   const directory: Person[] = students
     ? data.students.filter((student) => student.active || all)
     : orderedTeachers(data);
-  const results = directory.filter((person) => matches(person, search));
+  const results = directory.filter((person) =>
+    matches(person, students || canEdit ? search : "")
+  );
   const person =
     personId === undefined
       ? results[0]
@@ -107,26 +109,28 @@ export function ProfilesPage({
   return (
     <div className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(13rem,19rem)_minmax(0,1fr)]">
       <section aria-label={`${label}名單`} className={panelClass}>
-        <div className={toolbarClass}>
-          <SearchField
-            label={`搜尋${label}`}
-            value={search}
-            onChange={setSearch}
-          />
-          {canEdit && (
-            <button
-              type="button"
-              className={primaryClass}
-              onClick={() =>
-                onEdit(students ? { kind: "student" } : { kind: "teacher" })
-              }
-            >
-              <Plus size={15} aria-hidden="true" />
-              新增{label}
-            </button>
-          )}
-          {students && <RosterPicker data={data} all={all} onChange={setAll} />}
-        </div>
+        {(students || canEdit) && (
+          <div className={toolbarClass}>
+            <SearchField
+              label={`搜尋${label}`}
+              value={search}
+              onChange={setSearch}
+            />
+            {canEdit && (
+              <button
+                type="button"
+                className={primaryClass}
+                onClick={() =>
+                  onEdit(students ? { kind: "student" } : { kind: "teacher" })
+                }
+              >
+                <Plus size={15} aria-hidden="true" />
+                新增{label}
+              </button>
+            )}
+            {students && <RosterPicker data={data} all={all} onChange={setAll} />}
+          </div>
+        )}
         {results.length ? (
           <ul className="flex max-h-36 flex-wrap content-start gap-1 overflow-auto p-2 md:block md:max-h-[65dvh] md:space-y-1">
             {results.map((item) => {
@@ -314,7 +318,13 @@ function StudentHistory({
               type="button"
               className={linkButtonClass}
               onClick={() =>
-                onDetail({ kind: "cell", student, date, items: [item] })
+                onDetail({
+                  kind: "cell",
+                  student,
+                  date,
+                  items: [item],
+                  lessonId: item.lesson.id,
+                })
               }
             >
               {item.lesson.subject}{" "}
