@@ -83,7 +83,7 @@ export function TeacherField({
     )
     .map((teacher) => ({
       value: teacher.id,
-      label: `${teacher.name}（${teacher.id}${teacher.active ? "" : "・停用"}）`,
+      label: teacher.active ? teacher.name : `${teacher.name}（停用）`,
     }));
   return (
     <Select
@@ -131,10 +131,13 @@ export function StudentPicker({
           }
         >
           {person.name}{" "}
-          <span className="text-xs text-text-muted">
-            {person.id}
-            {person.active ? "" : " · 停用"}
-          </span>
+          {(person.grade || !person.active) && (
+            <span className="text-xs text-text-muted">
+              {[person.grade, !person.active && "停用"]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          )}
         </Check>
       ))}
     </div>

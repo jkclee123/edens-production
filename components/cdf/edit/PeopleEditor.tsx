@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Input, Select } from "@/components/ui";
 import { today } from "@/lib/cdf/engine";
 import type { Data, Slot, Student, Teacher } from "@/lib/cdf/types";
+import { lessonTime, teacherName } from "../view-data";
 import { Check, fieldGrid, panel } from "./EditorFields";
 import { EditorForm, type SaveState } from "./EditorForm";
 import { earliestDate, nextId, slotEdits, weekdayOptions } from "./editChanges";
@@ -187,7 +188,7 @@ function EnrollmentEditor({
   function options(items: Slot[]) {
     return items.map((slot) => ({
       value: slot.class_id,
-      label: `${weekdayOptions.find((day) => day.value === slot.day)?.label} ${slot.start} ${slot.subject} · ${data.teachers.find((teacher) => teacher.id === slot.teacher)?.name ?? slot.teacher}（${slot.class_id}）`,
+      label: `${weekdayOptions.find((day) => day.value === slot.day)?.label} ${lessonTime(slot)} ${slot.subject} · ${teacherName(data, slot.teacher)}`,
     }));
   }
 

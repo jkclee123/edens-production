@@ -53,7 +53,7 @@ test("editing shows the lesson summary and attendance with secondary sections cl
   assert.match(summary ?? "", /科學.*2030年1月14日.*16:00–17:00.*老師乙.*代課/);
   assert.doesNotMatch(html, /<details\b[^>]*\bopen=/);
   assert.match(html, /aria-label="全班點名"/);
-  assert.match(html, /aria-label="學生甲（S001）的出席狀態"/);
+  assert.match(html, /aria-label="學生甲（F\.1）的出席狀態"/);
   assert.match(html, /有代課老師時，請按學生實際出席情況點名。/);
   assert.doesNotMatch(html, />套用</);
 });

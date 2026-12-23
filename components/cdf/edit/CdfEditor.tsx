@@ -117,8 +117,8 @@ function EditorDialog({ data, target, onClose, onSave }: EditorProps) {
   };
   const info =
     target.kind === "lesson" || target.kind === "slot"
-      ? target.value?.class_id
-      : target.value?.id;
+      ? target.value?.subject
+      : target.value?.name;
 
   return (
     <dialog
@@ -139,9 +139,7 @@ function EditorDialog({ data, target, onClose, onSave }: EditorProps) {
         >
           {editorTitle(target)}
           {info && (
-            <span className="font-mono text-xs font-normal text-text-muted">
-              {info}
-            </span>
+            <span className="text-xs font-normal text-text-muted">{info}</span>
           )}
         </h2>
         <Button

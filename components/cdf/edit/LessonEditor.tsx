@@ -4,8 +4,14 @@ import { useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { Input, Select } from "@/components/ui";
 import { hours, lessons, today } from "@/lib/cdf/engine";
-import type { Data, Lesson, Status } from "@/lib/cdf/types";
-import { displayDate, lessonTime } from "../view-data";
+import type { Data, Lesson, Status, Student } from "@/lib/cdf/types";
+import {
+  actualTeacher,
+  displayDate,
+  displayLessonNotes,
+  lessonTime,
+  teacherName,
+} from "../view-data";
 import {
   Check,
   fieldGrid,
@@ -33,6 +39,10 @@ const disclosure =
 
 function statusValue(value: string): Status {
   return (value || null) as Status;
+}
+
+function studentLabel({ name, grade }: Student) {
+  return grade ? `${name}（${grade}）` : name;
 }
 
 export function LessonEditor({
@@ -84,11 +94,15 @@ export function LessonEditor({
   const destination = destinations.find(
     (lesson) => lesson.id === destinationId
   );
+  const rosterPeople = data.students.filter(({ id }) => roster.includes(id));
+  const transferStudent = rosterPeople.find(({ id }) => id === studentId);
   const transfer =
-    studentId && destination && canTransfer ? { studentId, destination } : null;
+    transferStudent && destination && canTransfer
+      ? { student: transferStudent, destination }
+      : null;
   const effectiveAttendance = transfer
     ? Object.fromEntries(
-        Object.entries(attendance).filter(([id]) => id !== transfer.studentId)
+        Object.entries(attendance).filter(([id]) => id !== transfer.student.id)
       )
     : attendance;
   const substitute =
@@ -100,12 +114,9 @@ export function LessonEditor({
     cancelled: draft.cancelled,
     attendance: effectiveAttendance,
   });
-  const rosterPeople = data.students.filter(({ id }) => roster.includes(id));
   const showRosterFirst = !value || originalRoster.length === 0;
   const showTransfer = canTransfer && dayLessons.length > 0;
-  const teacherId = substitute || draft.scheduled_teacher;
-  const teacher =
-    data.teachers.find(({ id }) => id === teacherId)?.name ?? teacherId;
+  const teacher = teacherName(data, substitute || draft.scheduled_teacher);
 
   function update(fields: Partial<LessonDraft>) {
     setDraft((previous) => ({ ...previous, ...fields }));
@@ -210,7 +221,7 @@ export function LessonEditor({
           attendance,
         };
         return transfer
-          ? lessonTransfer(lesson, transfer.destination, transfer.studentId)
+          ? lessonTransfer(lesson, transfer.destination, transfer.student)
           : { kind: "lesson", value: lesson };
       }}
     >
@@ -234,7 +245,7 @@ export function LessonEditor({
                 </time>
                 <span>{lessonTime(draft)}</span>
                 <span className="min-w-0 wrap-anywhere">
-                  {teacher || "未分配教師"}
+                  {teacher}
                   {substitute && "（代課）"}
                 </span>
               </span>
@@ -304,8 +315,13 @@ export function LessonEditor({
                 className="grid min-w-0 grid-cols-2 items-center gap-2 py-2.5 sm:gap-5"
               >
                 <span className="min-w-0 wrap-anywhere text-sm">
-                  {student.name}{" "}
-                  <span className="text-xs text-text-muted">{student.id}</span>
+                  {student.name}
+                  {student.grade && (
+                    <span className="text-xs text-text-muted">
+                      {" "}
+                      {student.grade}
+                    </span>
+                  )}
                 </span>
                 {studentId === student.id ? (
                   <span className="text-sm text-text-muted">
@@ -315,7 +331,7 @@ export function LessonEditor({
                   </span>
                 ) : (
                   <Select
-                    aria-label={`${student.name}（${student.id}）的出席狀態`}
+                    aria-label={`${studentLabel(student)}的出席狀態`}
                     options={statusOptions}
                     value={attendance[student.id] ?? ""}
                     onChange={(event) =>
@@ -384,7 +400,7 @@ export function LessonEditor({
                     { value: "", label: "沒有調班" },
                     ...rosterPeople.map((student) => ({
                       value: student.id,
-                      label: `${student.name}（${student.id}）`,
+                      label: studentLabel(student),
                     })),
                   ]}
                   value={studentId}
@@ -404,7 +420,7 @@ export function LessonEditor({
                     }
                     options={destinations.map((lesson) => ({
                       value: lesson.id,
-                      label: `${lesson.start} ${lesson.subject}（${lesson.class_id}）`,
+                      label: `${lessonTime(lesson)} ${lesson.subject} · ${teacherName(data, actualTeacher(lesson))}`,
                     }))}
                     value={destination?.id ?? ""}
                     onChange={(event) => setDestinationId(event.target.value)}
@@ -419,7 +435,7 @@ export function LessonEditor({
             </div>
           )}
           <Notes
-            value={draft.notes ?? ""}
+            value={displayLessonNotes(draft.notes ?? "", data)}
             onChange={(notes) => update({ notes })}
           />
         </div>

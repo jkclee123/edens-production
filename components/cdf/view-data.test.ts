@@ -9,6 +9,8 @@ import {
   attendanceIndex,
   attendanceTeacher,
   creditedLessons,
+  displayLessonNotes,
+  displaySaveError,
   monthDates,
   recurringSlot,
 } from "./view-data";
@@ -42,6 +44,45 @@ const fixture: Data = {
   historical_hours: [],
   historical_attendance: [],
 };
+
+test("legacy transfer notes display names without changing user-written notes", () => {
+  const notes = [
+    "自訂備註：S001、T006 及 C004",
+    "學生 S001 單次調往 17:00 數學（C004）。",
+    "學生 S003 單次由 16:00 英語（C001）調入。",
+  ].join("\n");
+  assert.equal(
+    displayLessonNotes(notes, fixture),
+    [
+      "自訂備註：S001、T006 及 C004",
+      "學生 Example Student 單次調往 17:00 數學。",
+      "學生 未知學生 單次由 16:00 英語調入。",
+    ].join("\n")
+  );
+});
+
+test("time clashes identify people by name and omit class codes", () => {
+  const data = {
+    ...fixture,
+    students: [{ ...fixture.students[0], name: "小明" }],
+    teachers: [{ id: "T006", name: "陳老師", active: true }],
+  };
+  assert.equal(
+    displaySaveError(
+      data,
+      "2030-01-07 課堂 C001 和 C002 時間重疊，請檢查教師 T006, 學生 S001 的安排。"
+    ),
+    "2030-01-07 課堂時間重疊，請檢查陳老師、小明的安排。"
+  );
+  assert.equal(
+    displaySaveError(
+      data,
+      "課堂 C001 和 C002 時間重疊，請檢查學生 S003 的安排。"
+    ),
+    "課堂時間重疊，請檢查學生的安排。"
+  );
+  assert.equal(displaySaveError(data, "請檢查日期。"), "請檢查日期。");
+});
 
 function saved(value: Slot, overrides: Partial<Lesson> = {}): Lesson {
   return {

@@ -1,5 +1,12 @@
 import { FIRST_RETAINED_DATE } from "@/lib/cdf/changes";
-import type { Change, Data, Lesson, Slot, Status } from "@/lib/cdf/types";
+import type {
+  Change,
+  Data,
+  Lesson,
+  Slot,
+  Status,
+  Student,
+} from "@/lib/cdf/types";
 
 export const earliestDate = FIRST_RETAINED_DATE;
 
@@ -88,10 +95,10 @@ function appendNote(note: string | undefined, addition: string) {
 export function lessonTransfer(
   source: Lesson,
   destination: Lesson,
-  student: string
+  student: Pick<Student, "id" | "name">
 ): Change {
   const attendance = { ...source.attendance };
-  delete attendance[student];
+  delete attendance[student.id];
   return {
     kind: "transfer",
     value: {
@@ -99,15 +106,15 @@ export function lessonTransfer(
       attendance,
       notes: appendNote(
         source.notes,
-        `學生 ${student} 單次調往 ${destination.start} ${destination.subject}（${destination.class_id}）。`
+        `學生 ${student.name} 單次調往 ${destination.start} ${destination.subject}。`
       ),
     },
     destination: {
       ...destination,
-      attendance: { ...destination.attendance, [student]: null },
+      attendance: { ...destination.attendance, [student.id]: null },
       notes: appendNote(
         destination.notes,
-        `學生 ${student} 單次由 ${source.start} ${source.subject}（${source.class_id}）調入。`
+        `學生 ${student.name} 單次由 ${source.start} ${source.subject}調入。`
       ),
     },
   };

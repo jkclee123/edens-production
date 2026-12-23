@@ -124,7 +124,7 @@ export function AttendancePage({
                       today={today}
                       items={index.get(student.id)?.get(date)}
                       teacherName={(id) =>
-                        id ? (teacherNames.get(id) ?? id) : "未分配"
+                        id ? (teacherNames.get(id) ?? "未知教師") : "未分配"
                       }
                       onDetail={onDetail}
                     />

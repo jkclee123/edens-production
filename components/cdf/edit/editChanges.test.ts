@@ -33,9 +33,9 @@ const destination: Slot = {
   until: "2030-02-04",
 };
 const data: Data = {
-  students: ["S001", "S002", "S003"].map((id) => ({
-    id,
-    name: id,
+  students: ["小明", "小美", "小華"].map((name, index) => ({
+    id: `S00${index + 1}`,
+    name,
     grade: "F.1",
     active: true,
   })),
@@ -89,7 +89,7 @@ test("a dated transfer preserves unrelated marks and notes and keeps the arrival
   );
   const changed = applyChange(
     withSavedLessons,
-    lessonTransfer(sourceLesson, destinationLesson, "S001")
+    lessonTransfer(sourceLesson, destinationLesson, data.students[0])
   );
   const [savedSource, savedDestination] = changed.lessons;
 
@@ -98,8 +98,14 @@ test("a dated transfer preserves unrelated marks and notes and keeps the arrival
     S003: "學生請假",
     S001: null,
   });
-  assert.match(savedSource.notes ?? "", /^來源備註\n.*C004/);
-  assert.match(savedDestination.notes ?? "", /^目的地備註\n.*C001/);
+  assert.equal(
+    savedSource.notes,
+    "來源備註\n學生 小明 單次調往 17:00 課堂 B。"
+  );
+  assert.equal(
+    savedDestination.notes,
+    "目的地備註\n學生 小明 單次由 16:00 課堂 A調入。"
+  );
   assert.equal(hours(savedSource), 1);
   assert.equal(hours(savedDestination), null);
   assert.deepEqual(changed.timetable, data.timetable);

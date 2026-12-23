@@ -22,7 +22,13 @@ import { CdfEditor, type EditTarget } from "./edit/CdfEditor";
 import { DetailDialog, type DetailTarget } from "./details";
 import { today as hongKongToday } from "@/lib/cdf/engine";
 import type { Change, Data } from "@/lib/cdf/types";
-import { displayDate, displayMonth, monday, shiftDate } from "./view-data";
+import {
+  displayDate,
+  displayMonth,
+  displaySaveError,
+  monday,
+  shiftDate,
+} from "./view-data";
 import { Loading } from "@/components/Loading";
 import { ErrorState } from "@/components/ErrorState";
 
@@ -227,7 +233,7 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
         const payload = await response.json().catch(() => null);
         throw new Error(
           typeof payload?.error === "string"
-            ? payload.error
+            ? displaySaveError(editor.snapshot.data, payload.error)
             : "無法儲存紀錄，請稍後重試。"
         );
       }
