@@ -57,6 +57,31 @@ test("assigned viewers see scoped records without all-teacher controls", () => {
   assert.doesNotMatch(hours, /搜尋教師|全體教師/);
 });
 
+test("weekly attendance omits blank rows and distinguishes an unmarked week from an empty roster", () => {
+  const students = [
+    ...data.students,
+    { id: "S2", name: "Student Two", grade: "F.2", active: true },
+  ];
+  const render = (week: string) =>
+    renderToStaticMarkup(
+      createElement(AttendancePage, {
+        ...props,
+        week,
+        data: {
+          ...data,
+          students,
+          lessons: [{ ...data.lessons[0], attendance: { S1: "出席", S2: null } }],
+        },
+      })
+    );
+
+  const marked = render(props.week);
+  assert.match(marked, /Student One/);
+  assert.doesNotMatch(marked, /Student Two/);
+  assert.match(marked, /顯示 1 位學生 · 1 個日期/);
+  assert.match(render("2026-10-12"), /本週沒有已記錄的出席資料/);
+});
+
 test("unassigned viewers cannot open attendance marking", () => {
   const attendance = renderToStaticMarkup(
     createElement(AttendancePage, {

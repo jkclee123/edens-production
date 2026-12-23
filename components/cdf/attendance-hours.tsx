@@ -74,7 +74,7 @@ export function AttendancePage({
   }, [data, week, teacherId]);
   const { firstFullWeek } = scheduleStart(data.timetable);
   const students = data.students.filter(
-    (student) => student.active && (!teacherId || index.has(student.id))
+    (student) => student.active && index.has(student.id)
   );
   const dates = days.filter((date) =>
     students.some((student) => index.get(student.id)?.has(date))
@@ -162,7 +162,7 @@ export function AttendancePage({
         <Empty>
           {teacherId
             ? "本週沒有這位教師的出席紀錄。"
-            : students.length
+            : data.students.some((student) => student.active)
               ? "本週沒有已記錄的出席資料。"
               : "目前沒有在讀學生。"}
         </Empty>

@@ -31,7 +31,7 @@ import {
   displayWeek,
   monday,
 } from "./view-data";
-import { Loading } from "@/components/Loading";
+import { Loading, NavLinkIcon } from "@/components/Loading";
 import { ErrorState } from "@/components/ErrorState";
 import {
   canRecordAttendance,
@@ -46,8 +46,8 @@ const sections = {
   attendance: { label: "出席紀錄", icon: CalendarCheck },
   schedule: { label: "時間表", icon: CalendarDays },
   hours: { label: "教學時數", icon: Clock3 },
-  students: { label: "學生", icon: UsersRound },
   teachers: { label: "教師", icon: GraduationCap },
+  students: { label: "學生", icon: UsersRound },
 };
 
 export type CdfSection = keyof typeof sections;
@@ -75,7 +75,7 @@ export function useCdfWorkspace() {
 
 export function CdfWorkspace({ children }: { children: ReactNode }) {
   const { data: session, status } = useSession();
-  if (status === "loading") return <Loading message="載入課務紀錄..." />;
+  if (status === "loading") return <Loading size="lg" message="載入課務紀錄..." />;
   const email = session?.user?.email;
   if (!email) {
     return (
@@ -418,7 +418,10 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
                 className={`flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent
                   ${key === section ? "bg-violet-950 text-violet-200" : "text-text-muted hover:bg-surface-elevated hover:text-foreground"}`}
               >
-                <Icon size={16} aria-hidden="true" /> {label}
+                <NavLinkIcon size="sm">
+                  <Icon size={16} aria-hidden="true" />
+                </NavLinkIcon>
+                {label}
               </Link>
             </li>
           ))}
@@ -467,7 +470,7 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
           <ErrorState title="無法載入資料" message={error} />
         </div>
       ) : (
-        <Loading message="載入課務紀錄..." />
+        <Loading size="lg" message="載入課務紀錄..." />
       )}
       {snapshot && detail && detailTarget && (
         <DetailDialog
