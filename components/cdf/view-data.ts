@@ -91,9 +91,8 @@ export function recurringSlot(data: Data, lesson: Lesson): Slot | undefined {
 
 export type AttendanceItem = {
   status: string | null;
-  lesson?: Lesson;
+  lesson: Lesson;
   historical?: boolean;
-  absentTeacher?: string;
 };
 
 export function attendanceIndex(
@@ -123,19 +122,14 @@ export function attendanceIndex(
   for (const row of data.historical_attendance) {
     if (!dateSet.has(row.date)) continue;
     for (const [id, status] of Object.entries(row.attendance)) {
-      if (!status?.trim() || status === "待記錄") continue;
-      const items = itemsFor(id, row.date);
-      const absentTeacher = row.absent_teachers?.[id];
-      const matches =
-        status === "老師請假" && absentTeacher
-          ? items.filter(
-              (item) => item.lesson?.scheduled_teacher === absentTeacher
-            )
-          : [];
-      if (matches.length === 1 && !matches[0].status) {
+      const teacher = row.absent_teachers?.[id];
+      if (status !== "老師請假" || !teacher) continue;
+      const matches = index
+        .get(id)
+        ?.get(row.date)
+        ?.filter((item) => item.lesson.scheduled_teacher === teacher);
+      if (matches?.length === 1 && !matches[0].status) {
         Object.assign(matches[0], { status, historical: true });
-      } else {
-        items.push({ status, absentTeacher });
       }
     }
   }
@@ -146,15 +140,7 @@ export function attendanceIndex(
         byDay.delete(date);
         continue;
       }
-      const unresolved = items.some((item) => !item.lesson);
-      byDay.set(
-        date,
-        items.map((item) =>
-          item.status
-            ? item
-            : { ...item, status: unresolved ? "未核實" : "待記錄" }
-        )
-      );
+      for (const item of items) item.status ??= "待記錄";
     }
     if (!byDay.size) index.delete(id);
   }
@@ -165,11 +151,10 @@ export function attendanceTeacher(
   item: AttendanceItem,
   name: (id: string | null) => string
 ) {
-  const { lesson, status, absentTeacher } = item;
-  if (!lesson) return absentTeacher ? name(absentTeacher) : "";
+  const { lesson, status } = item;
   const scheduled = name(lesson.scheduled_teacher);
   if (status === "老師請假") return scheduled;
-  if (status === "未核實" || lesson.planned) return `原定 ${scheduled}`;
+  if (lesson.planned) return `原定 ${scheduled}`;
   return name(actualTeacher(lesson));
 }
 

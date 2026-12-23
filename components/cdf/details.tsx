@@ -168,34 +168,16 @@ export function DetailDialog({
           <LessonDetail data={data} lesson={target.lesson} onEdit={onEdit} />
         )}
         {target.kind === "cell" &&
-          target.items.map((item, index) =>
-            item.lesson ? (
-              <LessonDetail
-                key={item.lesson.id}
-                data={data}
-                lesson={item.lesson}
-                item={item}
-                student={target.student}
-                onEdit={onEdit}
-              />
-            ) : (
-              <section
-                key={index}
-                className="space-y-2 rounded-lg border border-border p-3"
-              >
-                <h3 className="font-medium">舊紀錄（按日）</h3>
-                <p className="flex flex-wrap items-center gap-2 text-sm">
-                  <StatusTag status={item.status} />
-                  {attendanceTeacher(item, (id) =>
-                    personName(data.teachers, id)
-                  )}
-                </p>
-                <p className="text-sm text-text-muted">
-                  這筆舊紀錄只按日期登記，未指定課堂，不會另計教學時數。
-                </p>
-              </section>
-            )
-          )}
+          target.items.map((item) => (
+            <LessonDetail
+              key={item.lesson.id}
+              data={data}
+              lesson={item.lesson}
+              item={item}
+              student={target.student}
+              onEdit={onEdit}
+            />
+          ))}
       </div>
     </dialog>
   );
@@ -238,8 +220,7 @@ function LessonDetail({
         );
   const teacherMissed =
     marks.length > 0 && marks.every(([, mark]) => mark === "老師請假");
-  const substitute =
-    !teacherMissed && item?.status !== "未核實" && isSubstitute(lesson);
+  const substitute = !teacherMissed && isSubstitute(lesson);
   const scheduled = personName(data.teachers, lesson.scheduled_teacher);
   const teacher = item
     ? attendanceTeacher(item, (id) => personName(data.teachers, id))
@@ -247,8 +228,7 @@ function LessonDetail({
       ? scheduled
       : personName(data.teachers, actualTeacher(lesson));
   const amount =
-    item &&
-    (item.historical || item.status === "待記錄" || item.status === "未核實")
+    item && (item.historical || item.status === "待記錄")
       ? null
       : hours(lesson);
   const slot = recurringSlot(data, lesson);
@@ -287,9 +267,7 @@ function LessonDetail({
         </ul>
       )}
       {item?.historical && (
-        <p className="text-sm text-text-muted">
-          系統根據舊紀錄中的請假教師配對了這堂課。
-        </p>
+        <p className="text-sm text-text-muted">此課堂按請假教師自動配對。</p>
       )}
       {lesson.notes && (
         <p className="whitespace-pre-wrap break-words text-sm text-text-muted">

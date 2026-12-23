@@ -293,14 +293,14 @@ function StudentHistory({
     return <p className="text-sm text-text-muted">本月尚無出席紀錄。</p>;
   return (
     <ul className="divide-y divide-border">
-      {records.map(({ date, item }, index) => {
+      {records.map(({ date, item }) => {
         const teacher = attendanceTeacher(item, (id) =>
           id
             ? (data.teachers.find((person) => person.id === id)?.name ?? id)
             : "未分配"
         );
         return (
-          <li key={item.lesson?.id ?? index} className={historyRow}>
+          <li key={item.lesson.id} className={historyRow}>
             <time className={historyDate} dateTime={date}>
               {displayDate(date)}
             </time>
@@ -311,16 +311,10 @@ function StudentHistory({
                 onDetail({ kind: "cell", student, date, items: [item] })
               }
             >
-              {item.lesson ? (
-                <>
-                  {item.lesson.subject}{" "}
-                  <span className="font-mono text-xs font-normal">
-                    {lessonTime(item.lesson)}
-                  </span>
-                </>
-              ) : (
-                "舊紀錄（按日）"
-              )}
+              {item.lesson.subject}{" "}
+              <span className="font-mono text-xs font-normal">
+                {lessonTime(item.lesson)}
+              </span>
             </button>
             <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
               <StatusTag status={item.status} /> {teacher}

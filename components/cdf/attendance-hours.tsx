@@ -165,7 +165,7 @@ function AttendanceCell({
 }) {
   const lines = items?.map((item) => ({
     item,
-    time: item.lesson ? lessonTime(item.lesson) : "舊紀錄（按日）",
+    time: lessonTime(item.lesson),
     teacher: attendanceTeacher(item, teacherName),
   }));
   return (
@@ -185,9 +185,9 @@ function AttendanceCell({
           ].join("、")}
           onClick={() => onDetail({ kind: "cell", student, date, items })}
         >
-          {lines.map(({ item, time, teacher }, index) => (
+          {lines.map(({ item, time, teacher }) => (
             <span
-              key={item.lesson?.id ?? index}
+              key={item.lesson.id}
               className="grid gap-0.5 whitespace-nowrap"
             >
               <span className="font-mono text-xs text-text-muted">{time}</span>

@@ -77,21 +77,17 @@ test("marks an unrecorded sibling pending while leaving wholly unmarked days bla
   assert.equal(index(data)?.has(dates[1]), false);
 });
 
-test("keeps ambiguous historical attendance distinct from unconfirmed lessons", () => {
+test("omits daily marks without creating attendance for unmarked lessons", () => {
   const data = {
     ...fixture,
     historical_attendance: [{ date, attendance: { S001: "缺席" } }],
   };
-  const items = index(data)?.get(date);
-  assert.deepEqual(
-    items?.map((item) => item.status),
-    ["未核實", "未核實", "缺席"]
-  );
-  assert.equal(items?.[2].lesson, undefined);
+  assert.equal(index(data), undefined);
+  assert.equal(index({ ...data, timetable: [] }), undefined);
   assert.deepEqual(totals(data, "2030-01"), []);
 });
 
-test("shows current students and distinguishes a daily mark from a matching lesson mark", () => {
+test("shows only the timed lesson when a current student also has a daily mark", () => {
   const data: Data = {
     ...fixture,
     students: [
@@ -115,7 +111,9 @@ test("shows current students and distinguishes a daily mark from a matching less
   assert.match(html, /選擇月份/);
   assert.match(html, /點名/);
   assert.doesNotMatch(html, /<select|搜尋學生|Former Student/);
-  assert.match(html, /16:00–17:00 學生請假.*舊紀錄（按日） 學生請假/);
+  assert.match(html, /16:00–17:00 學生請假/);
+  assert.doesNotMatch(html, /全日紀錄|舊紀錄（按日）/);
+  assert.equal(index(data)?.get(date)?.length, 1);
   assert.deepEqual(
     totals(data, "2030-01"),
     totals({ ...data, historical_attendance: [] }, "2030-01")
@@ -143,11 +141,7 @@ test("links a historical teacher absence only to a unique unmarked lesson", () =
     ...data,
     timetable: [slot, { ...second, teacher: slot.teacher }],
   })?.get(date);
-  assert.deepEqual(
-    ambiguous?.map((item) => item.status),
-    ["未核實", "未核實", "老師請假"]
-  );
-  assert.equal(ambiguous?.[2].lesson, undefined);
+  assert.equal(ambiguous, undefined);
 });
 
 test("keeps zero-hour rows in monthly totals and credits only the actual teacher in history", () => {
