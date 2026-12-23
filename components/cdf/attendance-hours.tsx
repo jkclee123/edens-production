@@ -8,9 +8,7 @@ import type { Data, Student } from "@/lib/cdf/types";
 import {
   DayColumns,
   Empty,
-  FilterSelect,
   PeriodControl,
-  RosterPicker,
   ScrollTable,
   SearchField,
   StatusTag,
@@ -22,7 +20,6 @@ import {
 } from "./controls";
 import {
   attendanceIndex,
-  attendanceStatuses,
   attendanceTeacher,
   displayDate,
   displayMonth,
@@ -42,13 +39,6 @@ type MonthProps = {
   onMonth: (month: string) => void;
 };
 
-function selectOptions(label: string, values: string[]) {
-  return [
-    { value: "", label },
-    ...values.map((value) => ({ value, label: value })),
-  ];
-}
-
 const stickyHeader =
   "sticky top-0 left-0 z-20 min-w-32 border-r border-b border-border bg-surface px-3 py-2 text-start font-semibold";
 const stickyRow =
@@ -65,10 +55,6 @@ export function AttendancePage({
   canEdit: boolean;
   onDetail: (target: DetailTarget) => void;
 }) {
-  const [search, setSearch] = useState("");
-  const [grade, setGrade] = useState("");
-  const [status, setStatus] = useState("");
-  const [all, setAll] = useState(false);
   const { days, index } = useMemo(() => {
     const days = monthDates(month);
     return {
@@ -76,21 +62,11 @@ export function AttendancePage({
       index: attendanceIndex(
         data,
         days,
-        lessons(data, days[0], days[days.length - 1]),
-        status
+        lessons(data, days[0], days[days.length - 1])
       ),
     };
-  }, [data, month, status]);
-  const roster = data.students.filter((student) => student.active || all);
-  const grades = [
-    ...new Set(roster.map((student) => student.grade).filter(Boolean)),
-  ].sort((a, b) => a.localeCompare(b, "zh-Hant-HK", { numeric: true }));
-  const students = roster.filter(
-    (student) =>
-      matches(student, search) &&
-      (!grade || student.grade === grade) &&
-      (!status || index.has(student.id))
-  );
+  }, [data, month]);
+  const students = data.students.filter((student) => student.active);
   const dates = days.filter((date) =>
     students.some((student) => index.get(student.id)?.has(date))
   );
@@ -116,29 +92,6 @@ export function AttendancePage({
             <CalendarCheck aria-hidden="true" size={16} /> 點名
           </button>
         )}
-      </div>
-      <div className={toolbarClass}>
-        <RosterPicker
-          data={data}
-          all={all}
-          onChange={(value) => {
-            setAll(value);
-            setGrade("");
-          }}
-        />
-        <SearchField value={search} onChange={setSearch} label="搜尋學生" />
-        <FilterSelect
-          label="年級"
-          value={grade}
-          onChange={setGrade}
-          options={selectOptions("所有年級", grades)}
-        />
-        <FilterSelect
-          label="出席狀態"
-          value={status}
-          onChange={setStatus}
-          options={selectOptions("所有狀態", attendanceStatuses)}
-        />
       </div>
       {dates.length ? (
         <>
@@ -188,7 +141,7 @@ export function AttendancePage({
         <Empty>
           {students.length
             ? "本月沒有已記錄的出席資料。"
-            : "沒有符合條件的學生。"}
+            : "目前沒有在讀學生。"}
         </Empty>
       )}
     </section>
@@ -212,7 +165,7 @@ function AttendanceCell({
 }) {
   const lines = items?.map((item) => ({
     item,
-    time: item.lesson ? lessonTime(item.lesson) : "全日紀錄",
+    time: item.lesson ? lessonTime(item.lesson) : "舊紀錄（按日）",
     teacher: attendanceTeacher(item, teacherName),
   }));
   return (

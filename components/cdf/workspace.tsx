@@ -7,7 +7,6 @@ import {
   CalendarDays,
   Clock3,
   GraduationCap,
-  RefreshCw,
   UsersRound,
 } from "lucide-react";
 import {
@@ -21,7 +20,6 @@ import {
 } from "react";
 import { CdfEditor, type EditTarget } from "./edit/CdfEditor";
 import { DetailDialog, type DetailTarget } from "./details";
-import { actionClass } from "./controls";
 import { today as hongKongToday } from "@/lib/cdf/engine";
 import type { Change, Data } from "@/lib/cdf/types";
 import { displayDate, displayMonth, monday, shiftDate } from "./view-data";
@@ -72,7 +70,6 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
   const [periodWeek, setWeek] = useState("");
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState("");
-  const [activity, setActivity] = useState(false);
   const [message, setMessage] = useState("");
   const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [editor, setEditor] = useState<EditorState | null>(null);
@@ -98,66 +95,54 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
     setError("未能存取 CDF 課務紀錄，請重新登入或聯絡管理員。");
   }, [applySnapshot]);
 
-  const refresh = useCallback(
-    async (force = false) => {
-      if (
-        modal.current ||
-        pendingSave.current ||
-        read.current ||
-        (!force && document.hidden)
-      )
+  const refresh = useCallback(async () => {
+    if (modal.current || pendingSave.current || read.current || document.hidden)
+      return;
+    const active = new AbortController();
+    read.current = active;
+    setToday(hongKongToday());
+    try {
+      const known = current.current;
+      const query = known
+        ? `?revision=${known.revision}&canEdit=${known.canEdit}`
+        : "";
+      const response = await fetch(`/api/cdf${query}`, {
+        cache: "no-store",
+        signal: active.signal,
+      });
+      if (active.signal.aborted) return;
+      if (response.status === 401 || response.status === 403) {
+        clearAccess();
         return;
-      const active = new AbortController();
-      read.current = active;
-      setToday(hongKongToday());
-      setActivity(true);
-      try {
-        const known = current.current;
-        const query =
-          known && !force
-            ? `?revision=${known.revision}&canEdit=${known.canEdit}`
-            : "";
-        const response = await fetch(`/api/cdf${query}`, {
-          cache: "no-store",
-          signal: active.signal,
-        });
-        if (active.signal.aborted) return;
-        if (response.status === 401 || response.status === 403) {
-          clearAccess();
-          return;
-        }
-        if (response.status === 204) {
-          setError("");
-          return;
-        }
-        if (!response.ok) throw new Error();
-        const next: Snapshot = await response.json();
-        if (active.signal.aborted || modal.current || pendingSave.current)
-          return;
-        if (
-          !known ||
-          next.revision !== known.revision ||
-          next.canEdit !== known.canEdit
-        )
-          applySnapshot(next);
-        setError("");
-      } catch {
-        if (!active.signal.aborted) {
-          setError(
-            current.current
-              ? "暫時無法更新資料，現正顯示上次成功載入的紀錄。"
-              : "無法載入 CDF 課務紀錄。"
-          );
-        }
-      } finally {
-        if (read.current === active) {
-          read.current = null;
-          setActivity(false);
-        }
       }
-    },
-    [applySnapshot, clearAccess]
-  );
+      if (response.status === 204) {
+        setError("");
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const next: Snapshot = await response.json();
+      if (active.signal.aborted || modal.current || pendingSave.current) return;
+      if (
+        !known ||
+        next.revision !== known.revision ||
+        next.canEdit !== known.canEdit
+      )
+        applySnapshot(next);
+      setError("");
+    } catch {
+      if (!active.signal.aborted) {
+        setError(
+          current.current
+            ? "暫時無法更新資料，現正顯示上次成功載入的紀錄。"
+            : "無法載入 CDF 課務紀錄。"
+        );
+      }
+    } finally {
+      if (read.current === active) {
+        read.current = null;
+      }
+    }
+  }, [applySnapshot, clearAccess]);
 
   useEffect(() => {
     const onFocus = () => void refresh();
@@ -197,7 +182,6 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
   function pauseRefresh() {
     read.current?.abort();
     read.current = null;
-    setActivity(false);
     if (!modal.current)
       opener.current = document.activeElement as HTMLElement | null;
   }
@@ -300,26 +284,11 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
           ))}
         </ul>
       </nav>
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight md:text-3xl">
-            {sections[section].label}
-          </h1>
-          {context && <p className="mt-1 text-sm text-text-muted">{context}</p>}
-        </div>
-        <button
-          type="button"
-          className={actionClass}
-          onClick={() => void refresh(true)}
-          disabled={activity}
-        >
-          <RefreshCw
-            size={15}
-            aria-hidden="true"
-            className={activity ? "motion-safe:animate-spin" : ""}
-          />{" "}
-          重新載入
-        </button>
+      <header>
+        <h1 className="font-display text-2xl font-bold tracking-tight md:text-3xl">
+          {sections[section].label}
+        </h1>
+        {context && <p className="mt-1 text-sm text-text-muted">{context}</p>}
       </header>
       {snapshot && error && (
         <p

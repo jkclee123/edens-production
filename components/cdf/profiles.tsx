@@ -319,7 +319,7 @@ function StudentHistory({
                   </span>
                 </>
               ) : (
-                "歷史全日紀錄"
+                "舊紀錄（按日）"
               )}
             </button>
             <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-text-muted">

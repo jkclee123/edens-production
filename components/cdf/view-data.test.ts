@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { lessons, totals } from "@/lib/cdf/engine";
 import type { Data, Lesson, Slot } from "@/lib/cdf/types";
+import { AttendancePage } from "./attendance-hours";
 import {
   attendanceIndex,
   attendanceTeacher,
@@ -57,25 +60,21 @@ function saved(value: Slot, overrides: Partial<Lesson> = {}): Lesson {
 }
 
 const dates = [date, "2030-01-14"];
-function index(data: Data, status = "") {
-  return attendanceIndex(
-    data,
-    dates,
-    lessons(data, dates[0], dates[1]),
-    status
-  ).get("S001");
+function index(data: Data) {
+  return attendanceIndex(data, dates, lessons(data, dates[0], dates[1])).get(
+    "S001"
+  );
 }
 
 test("marks an unrecorded sibling pending while leaving wholly unmarked days blank", () => {
   const data = { ...fixture, lessons: [saved(slot)] };
   assert.deepEqual(
-    index(data, "出席")
+    index(data)
       ?.get(date)
       ?.map((item) => item.status),
     ["出席", "待記錄"]
   );
   assert.equal(index(data)?.has(dates[1]), false);
-  assert.equal(index(data, "缺席"), undefined);
 });
 
 test("keeps ambiguous historical attendance distinct from unconfirmed lessons", () => {
@@ -90,6 +89,37 @@ test("keeps ambiguous historical attendance distinct from unconfirmed lessons", 
   );
   assert.equal(items?.[2].lesson, undefined);
   assert.deepEqual(totals(data, "2030-01"), []);
+});
+
+test("shows current students and distinguishes a daily mark from a matching lesson mark", () => {
+  const data: Data = {
+    ...fixture,
+    students: [
+      ...fixture.students,
+      { id: "S002", name: "Former Student", grade: "F.2", active: false },
+    ],
+    timetable: [slot],
+    lessons: [saved(slot, { attendance: { S001: "學生請假" } })],
+    historical_attendance: [{ date, attendance: { S001: "學生請假" } }],
+  };
+  const html = renderToStaticMarkup(
+    createElement(AttendancePage, {
+      data,
+      month: "2030-01",
+      today: date,
+      canEdit: true,
+      onMonth() {},
+      onDetail() {},
+    })
+  );
+  assert.match(html, /選擇月份/);
+  assert.match(html, /點名/);
+  assert.doesNotMatch(html, /<select|搜尋學生|Former Student/);
+  assert.match(html, /16:00–17:00 學生請假.*舊紀錄（按日） 學生請假/);
+  assert.deepEqual(
+    totals(data, "2030-01"),
+    totals({ ...data, historical_attendance: [] }, "2030-01")
+  );
 });
 
 test("links a historical teacher absence only to a unique unmarked lesson", () => {

@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { Button, Input, Select } from "@/components/ui";
+import { useId, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { Input, Select } from "@/components/ui";
 import { hours, lessons, today } from "@/lib/cdf/engine";
 import type { Data, Lesson, Status } from "@/lib/cdf/types";
+import { displayDate, lessonTime } from "../view-data";
 import {
   Check,
   fieldGrid,
@@ -26,6 +28,9 @@ import {
 
 type LessonDraft = Omit<Lesson, "id" | "class_id" | "planned">;
 
+const disclosure =
+  "cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-accent";
+
 function statusValue(value: string): Status {
   return (value || null) as Status;
 }
@@ -41,6 +46,7 @@ export function LessonEditor({
   date?: string;
   state: SaveState;
 }) {
+  const attendanceHeading = useId();
   const [draft, setDraft] = useState<LessonDraft>({
     date: value?.date ?? retainedDate(date ?? today()),
     subject: value?.subject ?? "",
@@ -56,7 +62,6 @@ export function LessonEditor({
   });
   const originalRoster = Object.keys(value?.attendance ?? {});
   const [roster, setRoster] = useState(originalRoster);
-  const [bulk, setBulk] = useState("none");
   const [studentId, setStudentId] = useState("");
   const [destinationId, setDestinationId] = useState("");
   const attendance = Object.fromEntries(
@@ -96,6 +101,11 @@ export function LessonEditor({
     attendance: effectiveAttendance,
   });
   const rosterPeople = data.students.filter(({ id }) => roster.includes(id));
+  const showRosterFirst = !value || originalRoster.length === 0;
+  const showTransfer = canTransfer && dayLessons.length > 0;
+  const teacherId = substitute || draft.scheduled_teacher;
+  const teacher =
+    data.teachers.find(({ id }) => id === teacherId)?.name ?? teacherId;
 
   function update(fields: Partial<LessonDraft>) {
     setDraft((previous) => ({ ...previous, ...fields }));
@@ -105,6 +115,82 @@ export function LessonEditor({
     setStudentId("");
     setDestinationId("");
   }
+
+  const lessonFields = (
+    <div className={fieldGrid}>
+      {!value && (
+        <Input
+          label="上課日期"
+          type="date"
+          min={earliestDate}
+          required
+          value={draft.date}
+          onChange={(event) => update({ date: event.target.value })}
+        />
+      )}
+      <div className={value ? "sm:col-span-2" : undefined}>
+        <Input
+          label="科目／課堂名稱"
+          required
+          value={draft.subject}
+          onChange={(event) => update({ subject: event.target.value })}
+        />
+      </div>
+      <TimeFields
+        start={draft.start}
+        end={draft.end}
+        onStart={(start) => update({ start })}
+        onEnd={(end) => update({ end })}
+      />
+      <TeacherField
+        label="原定教師"
+        teachers={data.teachers}
+        value={draft.scheduled_teacher}
+        retained={value?.scheduled_teacher}
+        onChange={(scheduled_teacher) =>
+          update({
+            scheduled_teacher,
+            ...(draft.actual_teacher != null && {
+              actual_teacher: substitute || scheduled_teacher,
+            }),
+          })
+        }
+      />
+      <TeacherField
+        label="代課教師"
+        teachers={data.teachers.filter(
+          (teacher) => teacher.id !== draft.scheduled_teacher
+        )}
+        value={substitute}
+        retained={value?.actual_teacher}
+        onChange={(actual_teacher) =>
+          update({
+            actual_teacher: actual_teacher || draft.scheduled_teacher || null,
+          })
+        }
+        none="沒有代課"
+      />
+    </div>
+  );
+  const rosterEditor = (
+    <details className="open:basis-full" open={showRosterFirst || undefined}>
+      <summary className={`${disclosure} py-2 text-sm text-foreground`}>
+        編輯學生名單{" "}
+        <span className="text-xs text-text-muted">
+          · {roster.length} 人{value && !sameRoster && " · 已修改"}
+        </span>
+      </summary>
+      <StudentPicker
+        people={data.students}
+        selected={roster}
+        retained={originalRoster}
+        onChange={(students) => {
+          setRoster(students);
+          resetTransfer();
+        }}
+      />
+    </details>
+  );
 
   return (
     <EditorForm
@@ -128,222 +214,216 @@ export function LessonEditor({
           : { kind: "lesson", value: lesson };
       }}
     >
-      <div className={fieldGrid}>
-        <Input
-          label="上課日期"
-          type="date"
-          min={earliestDate}
-          required
-          readOnly={Boolean(value)}
-          value={draft.date}
-          onChange={(event) => update({ date: event.target.value })}
-        />
-        <Input
-          label="科目／課堂名稱"
-          required
-          value={draft.subject}
-          onChange={(event) => update({ subject: event.target.value })}
-        />
-        <TimeFields
-          start={draft.start}
-          end={draft.end}
-          onStart={(start) => update({ start })}
-          onEnd={(end) => update({ end })}
-        />
-        <TeacherField
-          label="原定教師"
-          teachers={data.teachers}
-          value={draft.scheduled_teacher}
-          retained={value?.scheduled_teacher}
-          onChange={(scheduled_teacher) =>
-            update({
-              scheduled_teacher,
-              ...(draft.actual_teacher != null && {
-                actual_teacher: substitute || scheduled_teacher,
-              }),
-            })
-          }
-        />
-        <TeacherField
-          label="代課教師"
-          teachers={data.teachers.filter(
-            (teacher) => teacher.id !== draft.scheduled_teacher
-          )}
-          value={substitute}
-          retained={value?.actual_teacher}
-          onChange={(actual_teacher) =>
-            update({
-              actual_teacher: actual_teacher || draft.scheduled_teacher || null,
-            })
-          }
-          none="沒有代課"
-        />
-      </div>
-
-      <Check
-        checked={draft.cancelled}
-        onChange={(cancelled) => {
-          update({ cancelled });
-          if (cancelled) resetTransfer();
-        }}
-      >
-        取消本堂課
-      </Check>
-
-      <fieldset disabled={draft.cancelled} className={`${panel} space-y-3`}>
-        <legend className="px-1.5 text-sm font-medium">出席紀錄</legend>
+      {value ? (
         <details
-          className="rounded-lg border border-border px-3 py-2"
-          open={!value || originalRoster.length === 0 ? true : undefined}
+          className="group min-w-0 rounded-xl border border-border bg-surface-elevated/50"
+          onInvalid={(event) => {
+            event.currentTarget.open = true;
+          }}
         >
-          <summary className="cursor-pointer py-1 text-sm text-foreground">
-            編輯學生名單{" "}
-            <span className="text-xs text-text-muted">
-              · {roster.length} 人
+          <summary
+            className={`${disclosure} flex list-none items-center justify-between gap-3 px-3 py-3 sm:px-4 [&::-webkit-details-marker]:hidden`}
+          >
+            <span className="grid min-w-0 gap-1">
+              <strong className="wrap-anywhere text-base">
+                {draft.subject.trim() || "未命名課堂"}
+              </strong>
+              <span className="flex flex-wrap gap-x-2 text-sm text-text-muted">
+                <time dateTime={draft.date}>
+                  {displayDate(draft.date, true)}
+                </time>
+                <span>{lessonTime(draft)}</span>
+                <span className="min-w-0 wrap-anywhere">
+                  {teacher || "未分配教師"}
+                  {substitute && "（代課）"}
+                </span>
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1 text-xs text-text-muted">
+              編輯課堂資料
+              <ChevronDown
+                aria-hidden="true"
+                size={14}
+                className="group-open:rotate-180"
+              />
             </span>
           </summary>
-          <div className="pt-2">
-            <StudentPicker
-              people={data.students}
-              selected={roster}
-              retained={originalRoster}
-              onChange={(students) => {
-                setRoster(students);
-                resetTransfer();
-              }}
-            />
+          <div className="border-t border-border p-3 sm:p-4">
+            {lessonFields}
           </div>
         </details>
-        {rosterPeople.length > 0 && (
-          <>
-            <div className="flex items-end gap-2 rounded-lg bg-surface-elevated/65 p-2.5">
-              <Select
-                label="全班點名"
-                options={[
-                  { value: "none", label: "選擇出席狀態" },
-                  ...statusOptions,
-                ]}
-                value={bulk}
-                onChange={(event) => setBulk(event.target.value)}
-              />
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={bulk === "none"}
-                onClick={() => {
-                  update({
-                    attendance: {
-                      ...draft.attendance,
-                      ...Object.fromEntries(
-                        roster.map((id) => [id, statusValue(bulk)])
-                      ),
-                    },
-                  });
-                  setBulk("none");
-                }}
-              >
-                套用
-              </Button>
-            </div>
-            <ul className="divide-y divide-border">
-              {rosterPeople.map((student) => (
-                <li
-                  key={student.id}
-                  className="grid min-w-0 grid-cols-2 items-center gap-2 py-2.5 sm:gap-5"
-                >
-                  <span className="min-w-0 wrap-anywhere text-sm">
-                    {student.name}{" "}
-                    <span className="text-xs text-text-muted">
-                      {student.id}
-                    </span>
-                  </span>
-                  {studentId === student.id ? (
-                    <span className="text-sm text-text-muted">單次調班</span>
-                  ) : (
-                    <Select
-                      aria-label={`${student.name}（${student.id}）的出席狀態`}
-                      options={statusOptions}
-                      value={attendance[student.id] ?? ""}
-                      onChange={(event) =>
-                        update({
-                          attendance: {
-                            ...draft.attendance,
-                            [student.id]: statusValue(event.target.value),
-                          },
-                        })
-                      }
-                    />
-                  )}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {problem && !draft.cancelled && (
-          <p className="text-sm text-amber-300">{problem}</p>
-        )}
-      </fieldset>
-
-      {canTransfer && dayLessons.length > 0 && (
-        <fieldset className={`${panel} space-y-3`}>
-          <legend className="px-1.5 text-sm font-medium">單次調班</legend>
-          <div className={fieldGrid}>
-            <Select
-              label="調班學生"
-              options={[
-                { value: "", label: "沒有調班" },
-                ...rosterPeople.map((student) => ({
-                  value: student.id,
-                  label: `${student.name}（${student.id}）`,
-                })),
-              ]}
-              value={studentId}
-              onChange={(event) => {
-                setStudentId(event.target.value);
-                setDestinationId("");
-              }}
-            />
-            {studentId && (
-              <Select
-                label="調往課堂"
-                required
-                placeholder={
-                  destinations.length ? "選擇同日課堂" : "當日沒有可調往的課堂"
-                }
-                options={destinations.map((lesson) => ({
-                  value: lesson.id,
-                  label: `${lesson.start} ${lesson.subject}（${lesson.class_id}）`,
-                }))}
-                value={destination?.id ?? ""}
-                onChange={(event) => setDestinationId(event.target.value)}
-              />
-            )}
-          </div>
-          {studentId && (
-            <p className="text-xs leading-relaxed text-text-muted">
-              儲存後，學生會從本堂移除，調往課堂的出席狀態會設為待記錄。系統會在兩堂加入調班備註。
-            </p>
-          )}
-        </fieldset>
+      ) : (
+        lessonFields
       )}
 
-      <Notes
-        value={draft.notes ?? ""}
-        onChange={(notes) => update({ notes })}
-      />
-      <p
-        className="rounded-lg border border-border bg-background/35 px-3 py-2.5 text-sm"
-        aria-live="polite"
+      <fieldset
+        disabled={draft.cancelled}
+        aria-labelledby={attendanceHeading}
+        className={`${panel} space-y-2`}
       >
-        <span className="text-text-muted">本堂教學時數</span>{" "}
-        <strong>
-          {problem && !draft.cancelled
-            ? "請核對出席紀錄"
-            : credited === null
-              ? "待記錄"
-              : `${credited} 小時`}
-        </strong>
-      </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id={attendanceHeading} className="text-sm font-medium">
+            出席紀錄
+          </h3>
+          {rosterPeople.length > 0 && !draft.cancelled && (
+            <div className="w-36">
+              <Select
+                aria-label="全班點名"
+                options={[
+                  { value: "none", label: "全班標記為…" },
+                  ...statusOptions,
+                ]}
+                value="none"
+                onChange={(event) => {
+                  if (event.target.value === "none") return;
+                  const status = statusValue(event.target.value);
+                  setDraft((previous) => ({
+                    ...previous,
+                    attendance: {
+                      ...previous.attendance,
+                      ...Object.fromEntries(roster.map((id) => [id, status])),
+                    },
+                  }));
+                }}
+              />
+            </div>
+          )}
+        </div>
+        {draft.cancelled ? (
+          <p className="text-sm text-amber-300">
+            本堂課已取消，出席紀錄已停用。
+          </p>
+        ) : (
+          showRosterFirst && rosterEditor
+        )}
+        {rosterPeople.length > 0 && (
+          <ul className="divide-y divide-border">
+            {rosterPeople.map((student) => (
+              <li
+                key={student.id}
+                className="grid min-w-0 grid-cols-2 items-center gap-2 py-2.5 sm:gap-5"
+              >
+                <span className="min-w-0 wrap-anywhere text-sm">
+                  {student.name}{" "}
+                  <span className="text-xs text-text-muted">{student.id}</span>
+                </span>
+                {studentId === student.id ? (
+                  <span className="text-sm text-text-muted">
+                    {transfer
+                      ? `調往 ${transfer.destination.subject}`
+                      : "調班待選課堂"}
+                  </span>
+                ) : (
+                  <Select
+                    aria-label={`${student.name}（${student.id}）的出席狀態`}
+                    options={statusOptions}
+                    value={attendance[student.id] ?? ""}
+                    onChange={(event) =>
+                      update({
+                        attendance: {
+                          ...draft.attendance,
+                          [student.id]: statusValue(event.target.value),
+                        },
+                      })
+                    }
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border pt-2">
+          <div aria-live="polite" className="space-y-1">
+            <p className="text-sm text-text-muted">
+              本堂教學時數{" "}
+              <strong className="font-medium text-foreground">
+                {problem && !draft.cancelled
+                  ? "待核對"
+                  : credited === null
+                    ? "待記錄"
+                    : `${credited} 小時`}
+              </strong>
+            </p>
+            {problem && !draft.cancelled && (
+              <p className="text-sm text-amber-300">{problem}</p>
+            )}
+          </div>
+          {!draft.cancelled && !showRosterFirst && rosterEditor}
+        </div>
+      </fieldset>
+
+      <details className="min-w-0 rounded-xl border border-border">
+        <summary
+          className={`${disclosure} px-3 py-3 text-sm font-medium sm:px-4`}
+        >
+          更多設定{" "}
+          <span className="text-xs font-normal text-text-muted">
+            · 取消課堂{showTransfer && "、單次調班"}、備註
+            {draft.notes?.trim() && "（已有）"}
+          </span>
+          {studentId && !transfer && (
+            <span className="ml-2 text-xs text-amber-300">請選擇調往課堂</span>
+          )}
+        </summary>
+        <div className="space-y-3 border-t border-border p-3 sm:p-4">
+          <Check
+            checked={draft.cancelled}
+            onChange={(cancelled) => {
+              update({ cancelled });
+              if (cancelled) resetTransfer();
+            }}
+          >
+            取消本堂課
+          </Check>
+          {showTransfer && (
+            <div className="space-y-2">
+              <div className={fieldGrid}>
+                <Select
+                  label="調班學生"
+                  options={[
+                    { value: "", label: "沒有調班" },
+                    ...rosterPeople.map((student) => ({
+                      value: student.id,
+                      label: `${student.name}（${student.id}）`,
+                    })),
+                  ]}
+                  value={studentId}
+                  onChange={(event) => {
+                    setStudentId(event.target.value);
+                    setDestinationId("");
+                  }}
+                />
+                {studentId && (
+                  <Select
+                    label="調往課堂"
+                    required
+                    placeholder={
+                      destinations.length
+                        ? "選擇同日課堂"
+                        : "當日沒有可調往的課堂"
+                    }
+                    options={destinations.map((lesson) => ({
+                      value: lesson.id,
+                      label: `${lesson.start} ${lesson.subject}（${lesson.class_id}）`,
+                    }))}
+                    value={destination?.id ?? ""}
+                    onChange={(event) => setDestinationId(event.target.value)}
+                  />
+                )}
+              </div>
+              {studentId && (
+                <p className="text-xs leading-relaxed text-text-muted">
+                  儲存後，學生會從本堂移除，調往課堂的出席狀態會設為待記錄。系統會在兩堂加入調班備註。
+                </p>
+              )}
+            </div>
+          )}
+          <Notes
+            value={draft.notes ?? ""}
+            onChange={(notes) => update({ notes })}
+          />
+        </div>
+      </details>
     </EditorForm>
   );
 }

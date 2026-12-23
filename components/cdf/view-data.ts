@@ -3,13 +3,6 @@ import type { Data, Lesson, Slot } from "@/lib/cdf/types";
 
 export const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
 export const slotDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-export const attendanceStatuses = [
-  "出席",
-  "缺席",
-  "學生請假",
-  "老師請假",
-  "已取消",
-];
 
 export function shiftDate(date: string, offset: number) {
   const time = new Date(`${date}T00:00:00Z`);
@@ -106,8 +99,7 @@ export type AttendanceItem = {
 export function attendanceIndex(
   data: Data,
   dates: string[],
-  lessons: Lesson[],
-  statusFilter = ""
+  lessons: Lesson[]
 ) {
   const dateSet = new Set(dates);
   const index = new Map<string, Map<string, AttendanceItem[]>>();
@@ -150,28 +142,18 @@ export function attendanceIndex(
 
   for (const [id, byDay] of index) {
     for (const [date, items] of byDay) {
-      if (
-        !items.some(
-          (item) =>
-            item.status && (!statusFilter || item.status === statusFilter)
-        )
-      ) {
+      if (!items.some((item) => item.status)) {
         byDay.delete(date);
         continue;
       }
       const unresolved = items.some((item) => !item.lesson);
       byDay.set(
         date,
-        items
-          .filter(
-            (item) =>
-              !statusFilter || !item.status || item.status === statusFilter
-          )
-          .map((item) =>
-            item.status
-              ? item
-              : { ...item, status: unresolved ? "未核實" : "待記錄" }
-          )
+        items.map((item) =>
+          item.status
+            ? item
+            : { ...item, status: unresolved ? "未核實" : "待記錄" }
+        )
       );
     }
     if (!byDay.size) index.delete(id);

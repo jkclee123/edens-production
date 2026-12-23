@@ -183,7 +183,7 @@ export function DetailDialog({
                 key={index}
                 className="space-y-2 rounded-lg border border-border p-3"
               >
-                <h3 className="font-medium">歷史全日紀錄</h3>
+                <h3 className="font-medium">舊紀錄（按日）</h3>
                 <p className="flex flex-wrap items-center gap-2 text-sm">
                   <StatusTag status={item.status} />
                   {attendanceTeacher(item, (id) =>
@@ -191,7 +191,7 @@ export function DetailDialog({
                   )}
                 </p>
                 <p className="text-sm text-text-muted">
-                  此紀錄的課堂及授課教師未核實。
+                  這筆舊紀錄只按日期登記，未指定課堂，不會另計教學時數。
                 </p>
               </section>
             )
@@ -288,7 +288,7 @@ function LessonDetail({
       )}
       {item?.historical && (
         <p className="text-sm text-text-muted">
-          按全日紀錄中的請假教師配對課堂。
+          系統根據舊紀錄中的請假教師配對了這堂課。
         </p>
       )}
       {lesson.notes && (
