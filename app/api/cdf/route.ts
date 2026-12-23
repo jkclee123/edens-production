@@ -1,0 +1,84 @@
+import { auth } from "@/auth";
+import { normalizeEmail } from "@/lib/normalizeEmail";
+
+const responseHeaders = { "Cache-Control": "private, no-store" };
+
+function failure(status: number, error: string) {
+  return Response.json({ error }, { status, headers: responseHeaders });
+}
+
+async function handle(request: Request) {
+  const email = (await auth())?.user?.email;
+  if (!email) return failure(401, "請重新登入。");
+
+  const key = process.env.CDF_SERVER_KEY;
+  const url = process.env.NEXT_PUBLIC_CONVEX_URL;
+  if (!key || !url?.endsWith(".convex.cloud")) {
+    return failure(503, "課務系統暫未設定。");
+  }
+  const identity = { email: normalizeEmail(email) };
+  let payload;
+  if (request.method === "POST") {
+    const origin = request.headers.get("origin");
+    if (!origin || new URL(request.url).origin !== origin) {
+      return failure(403, "請在本網站內儲存紀錄。");
+    }
+    if (
+      request.headers.get("content-type")?.split(";")[0] !== "application/json"
+    ) {
+      return failure(415, "請求格式錯誤。");
+    }
+    const input = await request.json().catch(() => null);
+    if (!Number.isSafeInteger(input?.revision) || !input?.change?.kind) {
+      return failure(400, "課務資料格式錯誤。");
+    }
+    payload = {
+      ...identity,
+      operation: "save",
+      revision: input.revision,
+      change: input.change,
+    };
+  } else {
+    const params = new URL(request.url).searchParams;
+    const revision = Number(params.get("revision"));
+    const lastRole = params.get("canEdit");
+    payload = {
+      ...identity,
+      operation: "read",
+      ...(Number.isSafeInteger(revision) &&
+      revision > 0 &&
+      (lastRole === "true" || lastRole === "false")
+        ? { revision, previouslyEditable: lastRole === "true" }
+        : {}),
+    };
+  }
+
+  try {
+    const upstream = await fetch(url.replace(/\.cloud$/, ".site/cdf"), {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+      cache: "no-store",
+      redirect: "error",
+    });
+    if (upstream.status === 204)
+      return new Response(null, { status: 204, headers: responseHeaders });
+    if (upstream.status === 403)
+      return failure(403, "沒有權限存取此課務紀錄。");
+    if (upstream.status === 409)
+      return failure(409, "紀錄已更新，請重新載入後再修改。");
+    if (upstream.status === 400) {
+      const body = await upstream.json();
+      return failure(400, body.error || "請檢查課務資料。");
+    }
+    if (!upstream.ok) return failure(502, "暫時未能處理課務紀錄。");
+    return Response.json(await upstream.json(), { headers: responseHeaders });
+  } catch {
+    return failure(502, "無法連接課務系統，請稍後再試。");
+  }
+}
+
+export { handle as GET, handle as POST };

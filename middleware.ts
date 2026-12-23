@@ -14,6 +14,9 @@ export default auth((req) => {
 
   // Check if user is authenticated
   if (!req.auth) {
+    if (pathname === "/api/cdf") {
+      return NextResponse.json({ error: "請重新登入。" }, { status: 401 });
+    }
     const loginUrl = new URL("/login", req.url);
     loginUrl.searchParams.set("callbackUrl", pathname);
     return NextResponse.redirect(loginUrl);

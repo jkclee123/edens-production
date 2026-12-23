@@ -1,5 +1,6 @@
 "use client";
 
+import { GraduationCap } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -84,6 +85,11 @@ const navItems: NavItem[] = [
         />
       </svg>
     ),
+  },
+  {
+    href: "/cdf",
+    label: "CDF",
+    icon: <GraduationCap className="h-5 w-5" aria-hidden="true" />,
   },
 ];
 

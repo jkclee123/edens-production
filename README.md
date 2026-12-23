@@ -8,6 +8,7 @@ A production management web app for Eden's crew, built with Bun, Next.js (App Ro
 - 📦 **Inventory management** with in-place editing, grouping by location
 - 🗂️ **Location ordering** per-user customization
 - 📋 **Notice board** with creator-only edit/delete permissions
+- **CDF** with attendance, weekly schedules, teaching hours and rosters at `/cdf`
 
 ## Tech Stack
 
@@ -72,10 +73,10 @@ This will:
 
 ### 5. Seed initial data
 
-Before login can work, seed the crew email allowlist and locations:
+Use the Convex dashboard or the internal crew management functions to add approved crew. Each member can read CDF. Only the designated editor in `convex/cdfAuth.ts` can make changes.
 
 ```bash
-bun run scripts/seed.ts
+bunx convex run crewEmails:add '{"email":"crew@example.org"}'
 ```
 
 ### 6. Run the development server
@@ -110,6 +111,22 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 ├── scripts/              # CLI scripts
 └── specs/                # Feature specifications
 ```
+
+## CDF administration
+
+Use a different random `CDF_SERVER_KEY` for each environment. Set the same value in the Next.js server environment and its matching Convex deployment. The Next.js route derives identity from the signed-in session. Convex checks the crew allowlist on every read and write. The server key and the separate Convex deploy key must stay private.
+
+Run `bun run test:cdf` with Bun and Node 24 for synthetic migration, permissions, attendance, scheduling, and editing tests. Keep student data outside the repository. Use synthetic records for development.
+
+For a one-time import, back up the target database first. Supply the directory containing the six JSONL files. Set `CDF_CONVEX_URL` and the matching `CONVEX_DEPLOY_KEY` in the administrator's environment for the two remote commands.
+
+```sh
+node scripts/migrate-cdf.mjs "$CDF_DATA_DIR" --check-source
+node scripts/migrate-cdf.mjs "$CDF_DATA_DIR" --apply
+node scripts/migrate-cdf.mjs "$CDF_DATA_DIR" --reconcile
+```
+
+The import is atomic and refuses to overwrite different records. Reconcile before editing begins. After that, Convex is authoritative and the old files are an archive. Dates and times follow Asia/Hong_Kong. Edits to the weekly schedule preserve existing dated lessons.
 
 ## Deployment
 

@@ -1,7 +1,37 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import {
+  historicalAttendance,
+  historicalHours,
+  lesson,
+  slot,
+  student,
+  teacher,
+} from "./cdfValidators";
 
 export default defineSchema({
+  cdfStudents: defineTable({ position: v.number(), value: student })
+    .index("by_position", ["position"]),
+  cdfTeachers: defineTable({ position: v.number(), value: teacher })
+    .index("by_position", ["position"]),
+  cdfTimetable: defineTable({ position: v.number(), value: slot })
+    .index("by_position", ["position"]),
+  cdfLessons: defineTable({ position: v.number(), value: lesson })
+    .index("by_position", ["position"]),
+  cdfHistoricalHours: defineTable({ position: v.number(), value: historicalHours })
+    .index("by_position", ["position"]),
+  cdfHistoricalAttendance: defineTable({ position: v.number(), value: historicalAttendance })
+    .index("by_position", ["position"]),
+  cdfState: defineTable({ revision: v.number() }),
+  cdfAudit: defineTable({
+    revision: v.number(),
+    actor: v.string(),
+    kind: v.string(),
+    targets: v.array(v.string()),
+    at: v.number(),
+    date: v.string(),
+  }).index("by_revision", ["revision"]),
+
   // Allowlist of authorized crew emails
   crewEmails: defineTable({
     email: v.string(), // original email

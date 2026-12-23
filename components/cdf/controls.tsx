@@ -1,0 +1,252 @@
+import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import type { ReactNode } from "react";
+import type { Data } from "@/lib/cdf/types";
+import {
+  dayIndex,
+  isDate,
+  monday,
+  shiftDate,
+  shiftMonth,
+  weekdays,
+} from "./view-data";
+
+export const actionClass =
+  "inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-surface-elevated px-3 text-sm font-medium text-foreground transition-colors hover:bg-border focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-wait disabled:opacity-60";
+export const primaryClass =
+  "inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg bg-accent px-3 text-sm font-medium text-white transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+export const fieldClass =
+  "min-h-9 rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-accent";
+export const panelClass = "min-w-0 rounded-xl border border-border bg-surface";
+export const toolbarClass =
+  "flex flex-wrap items-center gap-2 border-b border-border px-4 py-3";
+export const rowNameClass =
+  "font-medium text-foreground hover:text-violet-300 focus-visible:outline-2 focus-visible:outline-accent";
+export const linkButtonClass =
+  "text-start font-medium text-violet-300 hover:text-white focus-visible:outline-2 focus-visible:outline-accent";
+
+export function SearchField({
+  value,
+  onChange,
+  label,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+}) {
+  return (
+    <label className="relative min-w-32 flex-1 sm:max-w-64">
+      <span className="sr-only">{label}</span>
+      <Search
+        aria-hidden="true"
+        size={15}
+        className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-text-muted"
+      />
+      <input
+        type="search"
+        autoComplete="off"
+        className={`${fieldClass} w-full pl-9`}
+        placeholder={label}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
+  );
+}
+
+export function FilterSelect({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <select
+      className={fieldClass}
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {options.map((option) => (
+        <option value={option.value} key={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function RosterPicker({
+  data,
+  all,
+  onChange,
+}: {
+  data: Data;
+  all: boolean;
+  onChange: (all: boolean) => void;
+}) {
+  return (
+    <FilterSelect
+      label="學生名單範圍"
+      value={all ? "all" : ""}
+      onChange={(value) => onChange(value === "all")}
+      options={[
+        {
+          value: "",
+          label: `現有學生（${data.students.filter((student) => student.active).length}）`,
+        },
+        { value: "all", label: `全部名冊（${data.students.length}）` },
+      ]}
+    />
+  );
+}
+
+export function PeriodControl({
+  value,
+  onChange,
+  today,
+  firstFullWeek,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  today: string;
+  firstFullWeek?: string;
+}) {
+  const weekly = value.length === 10;
+  const unit = weekly ? "週" : "月";
+  function update(candidate: string) {
+    if (!isDate(weekly ? candidate : `${candidate}-01`)) return;
+    const start = weekly ? monday(candidate) : candidate;
+    if (weekly && (!isDate(start) || !isDate(shiftDate(start, 6)))) return;
+    onChange(start);
+  }
+  function move(offset: number) {
+    update(weekly ? shiftDate(value, offset * 7) : shiftMonth(value, offset));
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        className={`${actionClass} px-2`}
+        onClick={() => move(-1)}
+        aria-label={`上一${unit}`}
+      >
+        <ChevronLeft size={16} aria-hidden="true" />
+      </button>
+      <input
+        type={weekly ? "date" : "month"}
+        className={`${fieldClass} min-w-0`}
+        value={value}
+        min={weekly ? "0001-01-01" : "0001-01"}
+        max={weekly ? "9999-12-31" : "9999-12"}
+        aria-label={weekly ? "選擇日期" : "選擇月份"}
+        onChange={(event) => update(event.target.value)}
+      />
+      <button
+        type="button"
+        className={`${actionClass} px-2`}
+        onClick={() => move(1)}
+        aria-label={`下一${unit}`}
+      >
+        <ChevronRight size={16} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className={actionClass}
+        onClick={() => update(weekly ? today : today.slice(0, 7))}
+      >
+        本{unit}
+      </button>
+      {firstFullWeek && (
+        <button
+          type="button"
+          className={actionClass}
+          onClick={() => update(firstFullWeek)}
+        >
+          首個完整課表週
+        </button>
+      )}
+    </div>
+  );
+}
+
+const statusColors: Record<string, string> = {
+  出席: "bg-emerald-950 text-emerald-300",
+  缺席: "bg-red-950 text-red-300",
+  學生請假: "bg-amber-950 text-amber-300",
+  老師請假: "bg-violet-950 text-violet-200",
+};
+
+export function StatusTag({ status }: { status: string | null }) {
+  return (
+    <span
+      className={`inline-block shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-medium ${statusColors[status ?? ""] ?? "bg-surface-elevated text-text-muted"}`}
+    >
+      {status ?? "待記錄"}
+    </span>
+  );
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return (
+    <p role="status" className="px-4 py-8 text-center text-sm text-text-muted">
+      {children}
+    </p>
+  );
+}
+
+export function ScrollTable({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+      className="max-h-[70dvh] overflow-auto focus-visible:outline-2 focus-visible:outline-accent"
+    >
+      <table className="w-full border-separate border-spacing-0 text-sm">
+        <caption className="sr-only">{label}</caption>
+        {children}
+      </table>
+    </div>
+  );
+}
+
+export function dateTone(date: string, today: string) {
+  if (date === today) return "bg-violet-950/60";
+  return dayIndex(date) >= 5 ? "bg-surface-elevated/60" : "";
+}
+
+export function DayColumns({
+  dates,
+  today,
+}: {
+  dates: string[];
+  today: string;
+}) {
+  return dates.map((date) => (
+    <th
+      key={date}
+      scope="col"
+      aria-current={date === today ? "date" : undefined}
+      className={`sticky top-0 z-10 min-w-11 border-r border-b border-border bg-surface px-2 py-2 text-center text-sm font-semibold ${date === today ? "text-violet-300" : ""}`}
+    >
+      <time dateTime={date}>
+        {Number(date.slice(8))}{" "}
+        <span className="text-xs font-normal text-text-muted">
+          {weekdays[dayIndex(date)]}
+        </span>
+      </time>
+    </th>
+  ));
+}
