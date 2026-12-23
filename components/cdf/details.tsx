@@ -16,11 +16,14 @@ import {
   actualTeacher,
   attendanceTeacher,
   displayDate,
+  displayLessonNotes,
   formatNumber,
   isDate,
   isSubstitute,
   lessonTime,
   recurringSlot,
+  studentName,
+  teacherName,
   type AttendanceItem,
 } from "./view-data";
 
@@ -28,12 +31,6 @@ export type DetailTarget =
   | { kind: "lesson"; lesson: Lesson }
   | { kind: "cell"; student: Student; date: string; items: AttendanceItem[] }
   | { kind: "day"; date: string };
-
-function personName(people: { id: string; name: string }[], id: string | null) {
-  return id
-    ? (people.find((person) => person.id === id)?.name ?? id)
-    : "未分配";
-}
 
 export function LessonButton({
   data,
@@ -49,12 +46,12 @@ export function LessonButton({
   const statuses = Object.values(lesson.attendance);
   const teacherAbsent =
     statuses.length > 0 && statuses.every((status) => status === "老師請假");
-  const teacher = personName(
-    data.teachers,
+  const teacher = teacherName(
+    data,
     teacherAbsent ? lesson.scheduled_teacher : actualTeacher(lesson)
   );
   const students = Object.keys(lesson.attendance)
-    .map((id) => personName(data.students, id))
+    .map((id) => studentName(data, id))
     .join("、");
   return (
     <button
@@ -186,9 +183,7 @@ export function DetailDialog({
                 <h3 className="font-medium">歷史全日紀錄</h3>
                 <p className="flex flex-wrap items-center gap-2 text-sm">
                   <StatusTag status={item.status} />
-                  {attendanceTeacher(item, (id) =>
-                    personName(data.teachers, id)
-                  )}
+                  {attendanceTeacher(item, (id) => teacherName(data, id))}
                 </p>
                 <p className="text-sm text-text-muted">
                   此紀錄的課堂及授課教師未核實。
@@ -240,12 +235,12 @@ function LessonDetail({
     marks.length > 0 && marks.every(([, mark]) => mark === "老師請假");
   const substitute =
     !teacherMissed && item?.status !== "未核實" && isSubstitute(lesson);
-  const scheduled = personName(data.teachers, lesson.scheduled_teacher);
+  const scheduled = teacherName(data, lesson.scheduled_teacher);
   const teacher = item
-    ? attendanceTeacher(item, (id) => personName(data.teachers, id))
+    ? attendanceTeacher(item, (id) => teacherName(data, id))
     : teacherMissed
       ? scheduled
-      : personName(data.teachers, actualTeacher(lesson));
+      : teacherName(data, actualTeacher(lesson));
   const amount =
     item &&
     (item.historical || item.status === "待記錄" || item.status === "未核實")
@@ -267,8 +262,6 @@ function LessonDetail({
           {teacher}
           {substitute ? `（代課，原定 ${scheduled}）` : ""}
         </dd>
-        <dt className="text-text-muted">課堂編號</dt>
-        <dd className="font-mono">{lesson.class_id}</dd>
         {!lesson.cancelled && amount !== null && (
           <>
             <dt className="text-text-muted">教學時數</dt>
@@ -281,7 +274,7 @@ function LessonDetail({
         <ul className="grid gap-1.5 border-t border-border pt-2">
           {marks.map(([id, status]) => (
             <li key={id} className="flex flex-wrap items-center gap-2 text-sm">
-              {personName(data.students, id)} <StatusTag status={status} />
+              {studentName(data, id)} <StatusTag status={status} />
             </li>
           ))}
         </ul>
@@ -293,7 +286,7 @@ function LessonDetail({
       )}
       {lesson.notes && (
         <p className="whitespace-pre-wrap break-words text-sm text-text-muted">
-          {lesson.notes}
+          {displayLessonNotes(lesson.notes, data)}
         </p>
       )}
       {onEdit && (

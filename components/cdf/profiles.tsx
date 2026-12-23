@@ -32,10 +32,18 @@ import {
   monthDates,
   orderedTeachers,
   slotDays,
+  studentName,
+  teacherName,
   weekdays,
 } from "./view-data";
 
 type Person = Student | Teacher;
+
+function profileDetails(person: Person) {
+  return ["grade" in person && person.grade, !person.active && "停用"]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export function ProfilesPage({
   data,
@@ -69,6 +77,7 @@ export function ProfilesPage({
     : orderedTeachers(data);
   const results = directory.filter((person) => matches(person, search));
   const person = results.find((item) => item.id === personId) ?? results[0];
+  const details = person ? profileDetails(person) : "";
   const recurring = person
     ? data.timetable
         .filter((slot) =>
@@ -83,12 +92,6 @@ export function ProfilesPage({
             a.from.localeCompare(b.from)
         )
     : [];
-
-  function name(people: Person[], id: string | null) {
-    return id
-      ? (people.find((entry) => entry.id === id)?.name ?? id)
-      : "未分配";
-  }
 
   return (
     <div className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(13rem,19rem)_minmax(0,1fr)]">
@@ -115,25 +118,25 @@ export function ProfilesPage({
         </div>
         {results.length ? (
           <ul className="flex max-h-36 flex-wrap content-start gap-1 overflow-auto p-2 md:block md:max-h-[65dvh] md:space-y-1">
-            {results.map((item) => (
-              <li key={item.id} className="min-w-0">
-                <Link
-                  href={`/cdf/${kind}/${encodeURIComponent(item.id)}`}
-                  scroll={false}
-                  aria-current={item.id === person?.id ? "true" : undefined}
-                  className={`flex flex-wrap items-baseline justify-between gap-x-2 rounded-lg border px-2.5 py-2 text-sm hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-accent
-                    ${item.id === person?.id ? "border-violet-700 bg-violet-950/50 text-violet-100" : "border-transparent text-text-muted"}`}
-                >
-                  <span className="font-medium text-foreground">
-                    {item.name}
-                  </span>
-                  <span className="text-xs">
-                    {"grade" in item ? item.grade : item.id}
-                    {!item.active ? " · 停用" : ""}
-                  </span>
-                </Link>
-              </li>
-            ))}
+            {results.map((item) => {
+              const details = profileDetails(item);
+              return (
+                <li key={item.id} className="min-w-0">
+                  <Link
+                    href={`/cdf/${kind}/${encodeURIComponent(item.id)}`}
+                    scroll={false}
+                    aria-current={item.id === person?.id ? "true" : undefined}
+                    className={`flex flex-wrap items-baseline justify-between gap-x-2 rounded-lg border px-2.5 py-2 text-sm hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-accent
+                      ${item.id === person?.id ? "border-violet-700 bg-violet-950/50 text-violet-100" : "border-transparent text-text-muted"}`}
+                  >
+                    <span className="font-medium text-foreground">
+                      {item.name}
+                    </span>
+                    {details && <span className="text-xs">{details}</span>}
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <Empty>沒有符合條件的結果。</Empty>
@@ -152,15 +155,7 @@ export function ProfilesPage({
               <h2 className="break-words text-lg font-semibold">
                 {person.name}
               </h2>
-              <p className="text-xs text-text-muted">
-                {[
-                  person.id,
-                  "grade" in person ? person.grade : "",
-                  person.active ? "" : "停用",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
+              {details && <p className="text-xs text-text-muted">{details}</p>}
             </div>
             {canEdit && (
               <button
@@ -199,9 +194,9 @@ export function ProfilesPage({
                       </strong>
                       <p className="break-words text-text-muted">
                         {students
-                          ? name(data.teachers, slot.teacher)
+                          ? teacherName(data, slot.teacher)
                           : slot.students
-                              .map((id) => name(data.students, id))
+                              .map((id) => studentName(data, id))
                               .join("、")}
                       </p>
                       <p className="text-xs text-text-muted">
@@ -294,11 +289,7 @@ function StudentHistory({
   return (
     <ul className="divide-y divide-border">
       {records.map(({ date, item }, index) => {
-        const teacher = attendanceTeacher(item, (id) =>
-          id
-            ? (data.teachers.find((person) => person.id === id)?.name ?? id)
-            : "未分配"
-        );
+        const teacher = attendanceTeacher(item, (id) => teacherName(data, id));
         return (
           <li key={item.lesson?.id ?? index} className={historyRow}>
             <time className={historyDate} dateTime={date}>
@@ -380,7 +371,9 @@ function TeacherHistory({
                   className={linkButtonClass}
                   onClick={() => onDetail({ kind: "lesson", lesson })}
                 >
-                  {lesson.subject}{" "}
+                  {Object.keys(lesson.attendance)
+                    .map((id) => studentName(data, id))
+                    .join("、")}{" "}
                   <span className="font-mono text-xs font-normal">
                     {lessonTime(lesson)}
                   </span>

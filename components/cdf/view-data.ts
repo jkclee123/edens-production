@@ -66,6 +66,28 @@ export const actualTeacher = (lesson: Lesson) =>
 export const isSubstitute = (lesson: Lesson) =>
   actualTeacher(lesson) !== lesson.scheduled_teacher;
 
+export function teacherName(data: Pick<Data, "teachers">, id: string | null) {
+  return id
+    ? (data.teachers.find((teacher) => teacher.id === id)?.name ?? "未知教師")
+    : "未分配";
+}
+
+export function studentName(data: Pick<Data, "students">, id: string) {
+  return data.students.find((student) => student.id === id)?.name ?? "未知學生";
+}
+
+export function displayLessonNotes(
+  notes: string,
+  data: Pick<Data, "students">
+) {
+  // Older automatic transfer notes stored IDs as part of their text.
+  return notes.replace(
+    /^學生 (S\d+) (單次調往|單次由) (\d{2}:\d{2} .*)（C\d+）(調入)?。$/gm,
+    (_, id: string, direction: string, lesson: string, arrival?: string) =>
+      `學生 ${studentName(data, id)} ${direction} ${lesson}${arrival ?? ""}。`
+  );
+}
+
 export function matches(
   person: { name: string; id: string; grade?: string },
   filter: string
@@ -74,6 +96,22 @@ export function matches(
     .join(" ")
     .toLocaleLowerCase()
     .includes(filter.trim().toLocaleLowerCase());
+}
+
+// The CDF API includes internal class and roster IDs in time clash messages.
+export function displaySaveError(data: Data, message: string) {
+  const clash =
+    /^(?:(\d{4}-\d{2}-\d{2}) )?課堂 \S+ 和 \S+ 時間重疊，請檢查(.+) 的安排。$/.exec(
+      message
+    );
+  if (!clash) return message;
+  const [, date, people] = clash;
+  const names = people.split(", ").map((entry) => {
+    const [role, id] = entry.split(" ");
+    const roster = role === "教師" ? data.teachers : data.students;
+    return roster.find((item) => item.id === id)?.name ?? role;
+  });
+  return `${date ? date + " " : ""}課堂時間重疊，請檢查${names.join("、")}的安排。`;
 }
 
 export function orderedTeachers(data: Data) {
