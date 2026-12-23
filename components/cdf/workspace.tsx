@@ -22,24 +22,25 @@ import {
 } from "react";
 import { CdfEditor, type EditTarget } from "./edit/CdfEditor";
 import { DetailDialog, type DetailTarget } from "./details";
-import { today as hongKongToday } from "@/lib/cdf/engine";
+import { lessons, today as hongKongToday } from "@/lib/cdf/engine";
 import type { Change, Data } from "@/lib/cdf/types";
 import { normalizeEmail } from "@/lib/normalizeEmail";
 import {
-  displayDate,
   displayMonth,
   displaySaveError,
+  displayWeek,
   monday,
-  shiftDate,
 } from "./view-data";
 import { Loading } from "@/components/Loading";
 import { ErrorState } from "@/components/ErrorState";
 import {
+  canRecordAttendance,
   resolveSnapshot,
   resolveViewerDetail,
   type Snapshot,
   type SnapshotResponse,
 } from "./workspace-data";
+import type { AttendanceSave } from "./attendance-form";
 
 const sections = {
   attendance: { label: "出席紀錄", icon: CalendarCheck },
@@ -110,6 +111,7 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
   const modal = useRef<"detail" | "edit" | null>(null);
   const read = useRef<AbortController | null>(null);
   const pendingSave = useRef(false);
+  const attendanceWrite = useRef<AbortController | null>(null);
   const lastPath = useRef(pathname);
   const opener = useRef<HTMLElement | null>(null);
 
@@ -119,6 +121,7 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
   }, []);
 
   const clearAccess = useCallback(() => {
+    attendanceWrite.current?.abort();
     applySnapshot(null);
     setDetail(null);
     setEditor(null);
@@ -139,58 +142,69 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const refresh = useCallback(async () => {
-    if (read.current || document.hidden) return;
-    const active = new AbortController();
-    read.current = active;
-    setToday(hongKongToday());
-    try {
-      const known = current.current;
-      const query = known
-        ? `?revision=${encodeURIComponent(known.revision)}&canEdit=${known.canEdit}${known.canEdit ? "&delta=1" : ""}`
-        : "";
-      const response = await fetch(`/api/cdf${query}`, {
-        cache: "no-store",
-        signal: active.signal,
-      });
-      if (active.signal.aborted) return;
-      if (response.status === 401 || response.status === 403) {
-        clearAccess();
-        return;
-      }
-      if (response.status === 204) {
+  const refresh = useCallback(
+    async (force = false) => {
+      if (force) read.current?.abort();
+      else if (read.current || document.hidden) return;
+      const active = new AbortController();
+      read.current = active;
+      setToday(hongKongToday());
+      try {
+        const known = current.current;
+        const query = known
+          ? `?revision=${encodeURIComponent(known.revision)}&canEdit=${known.canEdit}${known.canEdit ? "&delta=1" : ""}`
+          : "";
+        const response = await fetch(`/api/cdf${query}`, {
+          cache: "no-store",
+          signal: active.signal,
+        });
+        if (active.signal.aborted) return;
+        if (response.status === 401 || response.status === 403) {
+          clearAccess();
+          return;
+        }
+        if (response.status === 204) {
+          setError("");
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const payload: SnapshotResponse = await response.json();
+        if (active.signal.aborted) return;
+        if (
+          !known ||
+          payload.revision !== known.revision ||
+          payload.canEdit !== known.canEdit
+        ) {
+          const next = resolveSnapshot(known, payload);
+          if (
+            known &&
+            (next.canEdit !== known.canEdit ||
+              (!next.canEdit &&
+                next.data.teachers[0]?.id !== known.data.teachers[0]?.id))
+          ) {
+            attendanceWrite.current?.abort();
+            if (modal.current) dismissModal();
+            setMessage("");
+          }
+          applySnapshot(next);
+        }
         setError("");
-        return;
+      } catch {
+        if (!active.signal.aborted) {
+          setError(
+            current.current
+              ? "暫時無法更新資料，現正顯示上次成功載入的紀錄。"
+              : "無法載入 CDF 課務紀錄。"
+          );
+        }
+      } finally {
+        if (read.current === active) {
+          read.current = null;
+        }
       }
-      if (!response.ok) throw new Error();
-      const payload: SnapshotResponse = await response.json();
-      if (active.signal.aborted) return;
-      if (known?.canEdit && !payload.canEdit) {
-        if (modal.current) dismissModal();
-        applySnapshot(null);
-        setMessage("");
-      }
-      if (
-        !known ||
-        payload.revision !== known.revision ||
-        payload.canEdit !== known.canEdit
-      )
-        applySnapshot(resolveSnapshot(known, payload));
-      setError("");
-    } catch {
-      if (!active.signal.aborted) {
-        setError(
-          current.current
-            ? "暫時無法更新資料，現正顯示上次成功載入的紀錄。"
-            : "無法載入 CDF 課務紀錄。"
-        );
-      }
-    } finally {
-      if (read.current === active) {
-        read.current = null;
-      }
-    }
-  }, [applySnapshot, clearAccess, dismissModal]);
+    },
+    [applySnapshot, clearAccess, dismissModal]
+  );
 
   useEffect(() => {
     const onFocus = () => void refresh();
@@ -204,6 +218,8 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", onFocus);
       read.current?.abort();
       read.current = null;
+      attendanceWrite.current?.abort();
+      attendanceWrite.current = null;
       current.current = null;
       modal.current = null;
       opener.current = null;
@@ -301,15 +317,75 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
     closeModal();
   }
 
+  const saveAttendance: AttendanceSave = async (revision, lesson, marks) => {
+    const value = current.current;
+    if (!value || value.canEdit) throw new Error("你沒有記錄出席的權限。");
+    if (value.revision !== revision)
+      throw new Error("紀錄已更新，請確認最新紀錄後再儲存。");
+    const latest = lessons(value.data, lesson.date, lesson.date).find(
+      ({ id }) => id === lesson.id
+    );
+    if (!latest || !canRecordAttendance(value.data, latest))
+      throw new Error("你沒有記錄本堂課出席的權限。");
+    if (attendanceWrite.current) throw new Error("請等待其他出席紀錄儲存。");
+    const write = new AbortController();
+    attendanceWrite.current = write;
+    try {
+      let response: Response;
+      try {
+        response = await fetch("/api/cdf", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            operation: "recordAttendance",
+            revision,
+            date: lesson.date,
+            lessonId: lesson.id,
+            attendance: marks,
+          }),
+          signal: write.signal,
+        });
+      } catch {
+        throw new Error("暫時無法連線，請稍後重試。");
+      }
+
+      if (write.signal.aborted) return;
+      if (response.status === 401) {
+        read.current?.abort();
+        read.current = null;
+        clearAccess();
+        throw new Error("登入已失效，請重新登入。");
+      }
+      if (response.status === 403 || response.status === 409) {
+        await refresh(true);
+        throw new Error(
+          response.status === 403
+            ? "你沒有記錄本堂課出席的權限。"
+            : "紀錄已更新，請確認最新紀錄後再儲存。"
+        );
+      }
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        throw new Error(
+          typeof payload?.error === "string"
+            ? displaySaveError(value.data, payload.error)
+            : "無法儲存出席紀錄，請稍後重試。"
+        );
+      }
+      await refresh(true);
+    } finally {
+      if (attendanceWrite.current === write) attendanceWrite.current = null;
+    }
+  };
+
   const month = periodMonth || today.slice(0, 7);
   const week = periodWeek || (today ? monday(today) : "");
-  const weekLast = week ? shiftDate(week, 6) : "";
   const unassigned =
     snapshot?.canEdit === false && !snapshot.data.teachers.length;
   const context =
-    section === "schedule" && week
-      ? `${displayDate(week, true)} 至 ${displayDate(weekLast, week.slice(0, 4) !== weekLast.slice(0, 4))}`
-      : (section === "attendance" || section === "hours") && month
+    (section === "attendance" || section === "schedule") && week
+      ? displayWeek(week)
+      : section === "hours" && month
         ? displayMonth(month)
         : "";
   const workspace =
@@ -401,6 +477,16 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
           onEdit={
             snapshot.canEdit
               ? (target) => openEditor(target, detail.snapshot)
+              : undefined
+          }
+          attendance={
+            !snapshot.canEdit && snapshot.data.teachers[0]
+              ? {
+                  revision: snapshot.revision,
+                  onSave: saveAttendance,
+                  onLesson: (lesson) =>
+                    openDetail({ kind: "lesson", lesson }, snapshot),
+                }
               : undefined
           }
         />

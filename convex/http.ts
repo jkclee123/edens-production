@@ -2,6 +2,7 @@ import { httpRouter } from "convex/server";
 import { ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
+import { parseAttendance } from "./cdfValidators";
 
 const http = httpRouter();
 
@@ -24,6 +25,9 @@ http.route({
         change,
         teacherId,
         userId,
+        date,
+        lessonId,
+        attendance,
       } = await request.json();
       if (operation === "read") {
         const result = await ctx.runQuery(internal.cdf.read, {
@@ -39,6 +43,27 @@ http.route({
       }
       if (operation === "save") {
         await ctx.runMutation(internal.cdf.save, { email, revision, change });
+        return Response.json({ ok: true });
+      }
+      if (operation === "recordAttendance") {
+        const entries = parseAttendance(attendance);
+        if (
+          typeof email !== "string" ||
+          typeof revision !== "string" ||
+          !revision ||
+          typeof date !== "string" ||
+          typeof lessonId !== "string" ||
+          entries === null
+        ) {
+          return Response.json({ error: "請檢查點名資料。" }, { status: 400 });
+        }
+        await ctx.runMutation(internal.cdf.recordAttendance, {
+          email,
+          revision,
+          date,
+          lessonId,
+          attendance: entries,
+        });
         return Response.json({ ok: true });
       }
       if (operation === "assignments") {

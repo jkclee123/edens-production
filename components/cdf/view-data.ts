@@ -32,6 +32,21 @@ export function isDate(value: string) {
   );
 }
 
+export function weekDates(week: string) {
+  return Array.from({ length: 7 }, (_, offset) => shiftDate(week, offset));
+}
+
+export function scheduleStart(timetable: Data["timetable"]) {
+  const firstScheduleDate = timetable.map((slot) => slot.from).sort()[0];
+  if (!firstScheduleDate) return {};
+  const firstWeek = monday(firstScheduleDate);
+  return {
+    firstScheduleDate,
+    firstFullWeek:
+      firstWeek === firstScheduleDate ? firstWeek : shiftDate(firstWeek, 7),
+  };
+}
+
 export function monthDates(month: string) {
   const date = new Date(`${month}-01T00:00:00Z`);
   date.setUTCMonth(date.getUTCMonth() + 1, 0);
@@ -50,6 +65,11 @@ export function displayDate(value: string, year = false) {
   return `${year ? `${Number(value.slice(0, 4))}年` : ""}${Number(value.slice(5, 7))}月${Number(value.slice(8, 10))}日`;
 }
 
+export function displayWeek(week: string) {
+  const last = shiftDate(week, 6);
+  return `${displayDate(week, true)} 至 ${displayDate(last, week.slice(0, 4) !== last.slice(0, 4))}`;
+}
+
 const formatter = new Intl.NumberFormat("zh-HK", { maximumFractionDigits: 4 });
 export const formatNumber = (value: number) => formatter.format(value);
 export const lessonTime = ({ start, end }: Pick<Lesson, "start" | "end">) =>
@@ -57,6 +77,7 @@ export const lessonTime = ({ start, end }: Pick<Lesson, "start" | "end">) =>
 export const actualTeacher = (lesson: Lesson) =>
   lesson.actual_teacher ?? lesson.scheduled_teacher;
 export const isSubstitute = (lesson: Lesson) =>
+  lesson.isSubstitute === true ||
   actualTeacher(lesson) !== lesson.scheduled_teacher;
 
 export function scheduleTeacher(lesson: Lesson) {

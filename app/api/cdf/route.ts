@@ -29,10 +29,18 @@ async function handle(request: Request) {
       return failure(415, "請求格式錯誤。");
     }
     const input = await request.json().catch(() => null);
-    if (!Number.isSafeInteger(input?.revision)) {
+    if (input?.operation === "recordAttendance") {
+      payload = {
+        ...identity,
+        operation: "recordAttendance",
+        revision: input.revision,
+        date: input.date,
+        lessonId: input.lessonId,
+        attendance: input.attendance,
+      };
+    } else if (!Number.isSafeInteger(input?.revision)) {
       return failure(400, "課務資料格式錯誤。");
-    }
-    if (input.operation === "assignTeacher") {
+    } else if (input.operation === "assignTeacher") {
       if (
         typeof input.teacherId !== "string" ||
         !input.teacherId ||

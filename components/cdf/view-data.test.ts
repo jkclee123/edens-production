@@ -178,14 +178,14 @@ test("shows only the timed lesson when a current student also has a daily mark",
   const html = renderToStaticMarkup(
     createElement(AttendancePage, {
       data,
-      month: "2030-01",
+      week: date,
       today: date,
       canEdit: true,
-      onMonth() {},
+      onWeek() {},
       onDetail() {},
     })
   );
-  assert.match(html, /選擇月份/);
+  assert.match(html, /選擇日期/);
   assert.match(html, /點名/);
   assert.match(html, /aria-label="篩選教師"/);
   assert.match(html, /全部教師/);

@@ -1,7 +1,8 @@
 import { lessons } from "@/lib/cdf/engine";
-import type { Data, DataDelta } from "@/lib/cdf/types";
+import { FIRST_RETAINED_DATE } from "@/lib/cdf/changes";
+import type { Data, DataDelta, Lesson } from "@/lib/cdf/types";
 import type { DetailTarget } from "./details";
-import { attendanceIndex } from "./view-data";
+import { actualTeacher, attendanceIndex } from "./view-data";
 
 type EditorSnapshot = { data: Data; revision: number; canEdit: true };
 type ViewerSnapshot = { data: Data; revision: string; canEdit: false };
@@ -35,6 +36,15 @@ export function resolveSnapshot(
   return { revision, canEdit: true, data };
 }
 
+export function canRecordAttendance(data: Data, lesson: Lesson) {
+  return (
+    !lesson.cancelled &&
+    lesson.date >= FIRST_RETAINED_DATE &&
+    actualTeacher(lesson) === data.teachers[0]?.id &&
+    Object.keys(lesson.attendance).length > 0
+  );
+}
+
 export function resolveViewerDetail(
   snapshot: ViewerSnapshot,
   previous: Snapshot,
@@ -44,12 +54,11 @@ export function resolveViewerDetail(
   if (
     previous.canEdit ||
     !teacher ||
-    teacher.id !== previous.data.teachers[0]?.id ||
-    target.kind === "day"
+    teacher.id !== previous.data.teachers[0]?.id
   ) {
     return null;
   }
-  if (snapshot === previous) return target;
+  if (snapshot === previous || target.kind === "day") return target;
 
   const date = target.kind === "lesson" ? target.lesson.date : target.date;
   const records = lessons(snapshot.data, date, date);

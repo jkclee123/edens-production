@@ -82,6 +82,7 @@ export function filterCdfForTeacher(data: Data, teacherId: string): Data {
       start,
       end,
       scheduled_teacher: teacherId,
+      ...(lesson.scheduled_teacher !== teacherId && { isSubstitute: true }),
       attendance,
       cancelled,
       ...(actual_teacher !== undefined && { actual_teacher }),

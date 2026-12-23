@@ -116,7 +116,11 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 Sign in as the CDF editor and open Account Settings (`/settings/profile`) to link a teacher to an Eden’s Production account. The account must be on the crew allowlist and have signed in at least once. Each account can be linked to one teacher and each teacher to one account. Unlinking removes CDF access on the next refresh.
 
-Assigned users have read-only access to their own timetable, teacher profile, students, attendance, and teaching hours. When a substitute teaches a lesson, that lesson belongs to the substitute. Unassigned users see no CDF records. Deploy the Convex functions and schema before releasing the updated web app.
+Assigned teachers can view their own timetable, teacher profile, students, attendance, and teaching hours. They can record or correct attendance for their own classes. When a substitute teaches a lesson, the substitute takes attendance. Only the editor can change the class list, teacher assignment, schedule, or other lesson details. Unassigned users see no CDF records.
+
+Attendance and the timetable share the selected Monday–Sunday week. Open **出席紀錄 → 點名** to select a day and mark attendance, or open a lesson from **時間表**. Teaching hours and profile histories use the selected month.
+
+Deploy the Convex functions and schema before releasing the updated web app.
 
 Use a different random `CDF_SERVER_KEY` for each environment. Set the same value in the Next.js server environment and its matching Convex deployment. The Next.js route derives identity from the signed-in session. Convex checks the crew allowlist on every read and write. The server key and the separate Convex deploy key must stay private.
 

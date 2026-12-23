@@ -17,9 +17,9 @@ import { LessonButton, type DetailTarget } from "./details";
 import type { EditTarget } from "./edit/CdfEditor";
 import {
   displayDate,
-  monday,
+  scheduleStart,
   scheduleTeacher,
-  shiftDate,
+  weekDates,
   weekdays,
 } from "./view-data";
 
@@ -52,18 +52,11 @@ export function SchedulePage({
 }) {
   const [selectedTeacher, setTeacherId] = useState("");
   const teacherId = canEdit ? selectedTeacher : "";
-  const days = Array.from({ length: 7 }, (_, offset) =>
-    shiftDate(week, offset)
-  );
+  const days = weekDates(week);
   const lessons = weekLessons(data, week).filter(
     (lesson) => !teacherId || scheduleTeacher(lesson).teacherId === teacherId
   );
-  const firstScheduleDate = data.timetable.map((slot) => slot.from).sort()[0];
-  const firstWeek = firstScheduleDate ? monday(firstScheduleDate) : undefined;
-  const firstFullWeek =
-    firstWeek && firstWeek !== firstScheduleDate
-      ? shiftDate(firstWeek, 7)
-      : firstWeek;
+  const { firstScheduleDate, firstFullWeek } = scheduleStart(data.timetable);
   const selectedDate = days.includes(today) ? today : week;
   const teacherOrder = [
     ...new Set([

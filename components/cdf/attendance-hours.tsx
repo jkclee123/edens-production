@@ -3,7 +3,7 @@
 import { CalendarCheck } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { lessons, totals } from "@/lib/cdf/engine";
+import { totals, week as weekLessons } from "@/lib/cdf/engine";
 import type { Data, Student } from "@/lib/cdf/types";
 import {
   DayColumns,
@@ -24,11 +24,14 @@ import {
   attendanceTeacher,
   displayDate,
   displayMonth,
+  displayWeek,
   formatNumber,
   lessonTime,
   matches,
   monthDates,
   orderedTeachers,
+  scheduleStart,
+  weekDates,
   type AttendanceItem,
 } from "./view-data";
 import type { DetailTarget } from "./details";
@@ -47,29 +50,29 @@ const stickyRow =
 
 export function AttendancePage({
   data,
-  month,
+  week,
   today,
-  onMonth,
+  onWeek,
   onDetail,
   canEdit,
-}: MonthProps & {
+}: {
+  data: Data;
+  week: string;
+  today: string;
+  onWeek: (week: string) => void;
   canEdit: boolean;
   onDetail: (target: DetailTarget) => void;
 }) {
   const [selectedTeacher, setTeacherId] = useState("");
   const teacherId = canEdit ? selectedTeacher : "";
   const { days, index } = useMemo(() => {
-    const days = monthDates(month);
+    const days = weekDates(week);
     return {
       days,
-      index: attendanceIndex(
-        data,
-        days,
-        lessons(data, days[0], days[days.length - 1]),
-        teacherId
-      ),
+      index: attendanceIndex(data, days, weekLessons(data, week), teacherId),
     };
-  }, [data, month, teacherId]);
+  }, [data, week, teacherId]);
+  const { firstFullWeek } = scheduleStart(data.timetable);
   const students = data.students.filter(
     (student) => student.active && (!teacherId || index.has(student.id))
   );
@@ -81,10 +84,15 @@ export function AttendancePage({
   );
 
   return (
-    <section aria-label="每月出席紀錄" className={panelClass}>
+    <section aria-label="每週出席紀錄" className={panelClass}>
       <div className={`${toolbarClass} justify-between`}>
         <div className="flex flex-wrap items-center gap-2">
-          <PeriodControl value={month} onChange={onMonth} today={today} />
+          <PeriodControl
+            value={week}
+            today={today}
+            firstFullWeek={firstFullWeek}
+            onChange={onWeek}
+          />
           {canEdit && (
             <TeacherFilter
               teachers={data.teachers}
@@ -93,14 +101,14 @@ export function AttendancePage({
             />
           )}
         </div>
-        {canEdit && (
+        {(canEdit || data.teachers.length > 0) && (
           <button
             type="button"
             className={primaryClass}
             onClick={() =>
               onDetail({
                 kind: "day",
-                date: today.startsWith(month) ? today : days[0],
+                date: days.includes(today) ? today : week,
               })
             }
           >
@@ -110,7 +118,7 @@ export function AttendancePage({
       </div>
       {dates.length ? (
         <>
-          <ScrollTable label={`${displayMonth(month)}出席紀錄`}>
+          <ScrollTable label={`${displayWeek(week)}出席紀錄`}>
             <thead>
               <tr>
                 <th scope="col" className={stickyHeader}>
@@ -155,9 +163,9 @@ export function AttendancePage({
       ) : (
         <Empty>
           {teacherId
-            ? "本月沒有這位教師的出席紀錄。"
+            ? "本週沒有這位教師的出席紀錄。"
             : students.length
-              ? "本月沒有已記錄的出席資料。"
+              ? "本週沒有已記錄的出席資料。"
               : "目前沒有在讀學生。"}
         </Empty>
       )}

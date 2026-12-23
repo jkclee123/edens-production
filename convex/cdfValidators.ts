@@ -1,14 +1,36 @@
 import { v } from "convex/values";
+import type { Status } from "../lib/cdf/types";
 
 const nullableString = v.union(v.string(), v.null());
 const strings = v.record(v.string(), v.string());
-const status = v.union(
+const attendanceMarks = [
   v.literal("出席"),
   v.literal("缺席"),
   v.literal("學生請假"),
   v.literal("老師請假"),
-  v.null(),
+] as const;
+const status = v.union(...attendanceMarks, v.null());
+
+export const attendanceEntries = v.array(
+  v.object({ studentId: v.string(), status })
 );
+
+function isStatus(value: unknown): value is Status {
+  return value === null || attendanceMarks.some((mark) => mark.value === value);
+}
+
+export function parseAttendance(value: unknown) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  // Keep untrusted IDs as values until the mutation verifies the exact roster.
+  const entries: { studentId: string; status: Status }[] = [];
+  for (const [studentId, status] of Object.entries(value)) {
+    if (!isStatus(status)) return null;
+    entries.push({ studentId, status });
+  }
+  return entries;
+}
 
 const person = {
   id: v.string(),

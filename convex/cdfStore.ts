@@ -84,35 +84,8 @@ export async function loadCdfForChange(db: DatabaseReader, change: Change) {
         .collect();
       break;
     case "lesson":
-    case "transfer": {
-      const { date } = change.value;
-      const weekday = weekdays[new Date(date).getUTCDay()];
-      [
-        rows.students,
-        rows.teachers,
-        rows.timetable,
-        rows.lessons,
-        rows.historical_hours,
-      ] = await Promise.all([
-        db.query("cdfStudents").withIndex("by_position").collect(),
-        db.query("cdfTeachers").withIndex("by_position").collect(),
-        weekday && /^\d{4}-\d{2}-\d{2}$/.test(date)
-          ? db
-              .query("cdfTimetable")
-              .withIndex("by_day_position", (q) => q.eq("value.day", weekday))
-              .collect()
-          : [],
-        db
-          .query("cdfLessons")
-          .withIndex("by_date_position", (q) => q.eq("value.date", date))
-          .collect(),
-        db
-          .query("cdfHistoricalHours")
-          .withIndex("by_date_position", (q) => q.eq("value.date", date))
-          .collect(),
-      ]);
-      break;
-    }
+    case "transfer":
+      return loadCdfForLessonDate(db, change.value.date);
     case "slot":
     case "slots": {
       const from = firstSlotEditDate(change);
@@ -130,6 +103,38 @@ export async function loadCdfForChange(db: DatabaseReader, change: Change) {
     }
   }
 
+  return { data: valuesFrom(rows), rows };
+}
+
+export async function loadCdfForLessonDate(db: DatabaseReader, date: string) {
+  const weekday = weekdays[new Date(date).getUTCDay()];
+  const [students, teachers, timetable, lessons, historical_hours] =
+    await Promise.all([
+      db.query("cdfStudents").withIndex("by_position").collect(),
+      db.query("cdfTeachers").withIndex("by_position").collect(),
+      weekday && /^\d{4}-\d{2}-\d{2}$/.test(date)
+        ? db
+            .query("cdfTimetable")
+            .withIndex("by_day_position", (q) => q.eq("value.day", weekday))
+            .collect()
+        : [],
+      db
+        .query("cdfLessons")
+        .withIndex("by_date_position", (q) => q.eq("value.date", date))
+        .collect(),
+      db
+        .query("cdfHistoricalHours")
+        .withIndex("by_date_position", (q) => q.eq("value.date", date))
+        .collect(),
+    ]);
+  const rows = {
+    students,
+    teachers,
+    timetable,
+    lessons,
+    historical_hours,
+    historical_attendance: [],
+  };
   return { data: valuesFrom(rows), rows };
 }
 

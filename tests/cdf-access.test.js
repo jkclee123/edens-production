@@ -300,6 +300,293 @@ function lesson(class_id, date, start, end, attendance) {
   };
 }
 
+const attendanceTeacher = { id: "T002", name: "Substitute", active: true };
+const secondStudent = { ...student, id: "S002", name: "Second student" };
+const outsideStudent = { ...student, id: "S003", name: "Other roster" };
+const plannedSlot = slot("C1", "09:00", "10:00", [
+  student.id,
+  secondStudent.id,
+]);
+const substitutedLesson = {
+  ...lesson("C2", lessonDate, "10:15", "11:15", {
+    [outsideStudent.id]: "出席",
+  }),
+  actual_teacher: attendanceTeacher.id,
+  notes: "Private substitution note",
+};
+const cancelledLesson = {
+  ...lesson("C3", lessonDate, "11:15", "12:15", { [student.id]: null }),
+  cancelled: true,
+};
+const historicalHours = {
+  teacher_id: attendanceTeacher.id,
+  date: lessonDate,
+  hours: 1,
+};
+
+async function setupAttendance(assignSubstitute = true) {
+  const t = await setup({
+    ...data,
+    teachers: [edit.value, attendanceTeacher],
+    students: [student, secondStudent, outsideStudent],
+    timetable: [plannedSlot, slot("C4", "12:15", "13:15", [])],
+    lessons: [substitutedLesson, cancelledLesson],
+    historical_hours: [historicalHours],
+  });
+  await t.run(async (ctx) => {
+    await ctx.db.insert("cdfTeacherAssignments", {
+      teacherId: edit.value.id,
+      normalizedEmail: viewer,
+    });
+    if (assignSubstitute) {
+      await ctx.db.insert("cdfTeacherAssignments", {
+        teacherId: attendanceTeacher.id,
+        normalizedEmail: alternateViewer,
+      });
+    }
+  });
+  return t;
+}
+
+function recordAttendance(overrides = {}, from = origin) {
+  return save(
+    {
+      operation: "recordAttendance",
+      revision: "viewer:T001:1",
+      date: lessonDate,
+      lessonId: `${lessonDate}:${plannedSlot.class_id}`,
+      attendance: { [student.id]: "出席", [secondStudent.id]: null },
+      change: undefined,
+      ...overrides,
+    },
+    from
+  );
+}
+
+test("assigned teachers record planned and substitute attendance using canonical lesson metadata", async () => {
+  const t = await setupAttendance();
+  signedIn = { user: { email: ` ${viewer.toUpperCase()} ` } };
+  const before = await (await read()).json();
+  const { planned, ...expectedLesson } = week(before.data, "2026-12-07").find(
+    ({ class_id }) => class_id === plannedSlot.class_id
+  );
+  expect(planned).toBe(true);
+  const plannedResponse = await recordAttendance({
+    revision: before.revision,
+    attendance: { [secondStudent.id]: null, [student.id]: "出席" },
+  });
+  expect(plannedResponse.status).toBe(200);
+  expect(await plannedResponse.json()).toEqual({ ok: true });
+  expect((await recordAttendance({ revision: before.revision })).status).toBe(
+    409
+  );
+  const savedPlan = (await (await read()).json()).data.lessons.find(
+    ({ id }) => id === expectedLesson.id
+  );
+  expect(savedPlan.attendance).toEqual({
+    [student.id]: "出席",
+    [secondStudent.id]: null,
+  });
+  expect(Object.keys(savedPlan.attendance)).toEqual([
+    student.id,
+    secondStudent.id,
+  ]);
+
+  signedIn = { user: { email: alternateViewer } };
+  const substituteView = await (await read()).json();
+  const request = {
+    revision: substituteView.revision,
+    lessonId: substitutedLesson.id,
+    attendance: { [outsideStudent.id]: "老師請假" },
+  };
+  const invalid = await recordAttendance(request);
+  expect(invalid.status).toBe(400);
+  expect(await invalid.json()).toEqual({
+    error: "未能儲存，請檢查課堂及點名紀錄。",
+  });
+  const substitutedAttendance = { [outsideStudent.id]: "學生請假" };
+  const response = await recordAttendance({
+    ...request,
+    email: editor,
+    teacherId: edit.value.id,
+    notes: "Overwrite notes",
+    start: "06:00",
+    actual_teacher: edit.value.id,
+    scheduled_teacher: attendanceTeacher.id,
+    cancelled: true,
+    attendance: substitutedAttendance,
+    change: { kind: "lesson", value: { ...substitutedLesson, end: "06:30" } },
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ ok: true });
+
+  signedIn = { user: { email: editor } };
+  const snapshot = await (await read()).json();
+  const recorded = {
+    ...expectedLesson,
+    attendance: { [student.id]: "出席", [secondStudent.id]: null },
+  };
+  const substituted = {
+    ...substitutedLesson,
+    attendance: substitutedAttendance,
+  };
+  expect(snapshot.revision).toBe(3);
+  expect(snapshot.data.lessons).toEqual([
+    substituted,
+    cancelledLesson,
+    recorded,
+  ]);
+  expect(snapshot.data.historical_hours).toEqual([
+    { ...historicalHours, superseded: true },
+  ]);
+  const delta = await (await read("?revision=1&canEdit=true&delta=1")).json();
+  expect(delta.delta).toEqual({
+    lessons: [
+      { position: 0, value: substituted },
+      { position: 2, value: recorded },
+    ],
+    historical_hours: [
+      { position: 0, value: { ...historicalHours, superseded: true } },
+    ],
+  });
+  const audit = await t.run((ctx) => ctx.db.query("cdfAudit").collect());
+  expect(
+    audit.slice(1).map(({ actor, kind, targets }) => ({ actor, kind, targets }))
+  ).toEqual([
+    { actor: viewer, kind: "lesson", targets: [recorded.id] },
+    { actor: alternateViewer, kind: "lesson", targets: [substituted.id] },
+  ]);
+});
+
+test("teacher attendance enforces current assignments, exact rosters, and a same-origin session", async () => {
+  const t = await setupAttendance(false);
+  expect((await recordAttendance()).status).toBe(401);
+  signedIn = { user: { email: alternateViewer } };
+  expect((await recordAttendance({ email: viewer })).status).toBe(403);
+  signedIn = { user: { email: "unlisted@example.org" } };
+  expect((await recordAttendance({ email: viewer })).status).toBe(403);
+  signedIn = { user: { email: viewer } };
+  expect((await recordAttendance({}, "https://other.example.org")).status).toBe(
+    403
+  );
+  expect((await recordAttendance({ revision: 1 })).status).toBe(400);
+  expect(
+    (await recordAttendance({ date: "2026-02-30", lessonId: "2026-02-30:C1" }))
+      .status
+  ).toBe(400);
+  expect((await recordAttendance({ date: otherDate })).status).toBe(400);
+  expect((await recordAttendance({ attendance: ["出席", null] })).status).toBe(
+    400
+  );
+  expect(
+    (
+      await recordAttendance({
+        attendance: { [student.id]: "invalid", [secondStudent.id]: null },
+      })
+    ).status
+  ).toBe(400);
+  const denied = [
+    {
+      lessonId: substitutedLesson.id,
+      email: alternateViewer,
+      attendance: substitutedLesson.attendance,
+    },
+    { lessonId: cancelledLesson.id, attendance: cancelledLesson.attendance },
+    { lessonId: `${lessonDate}:C999` },
+    { lessonId: `${lessonDate}:C4`, attendance: {} },
+    { attendance: { [student.id]: "出席" } },
+    { attendance: { [student.id]: "出席", [outsideStudent.id]: null } },
+    {
+      attendance: {
+        [student.id]: "出席",
+        [secondStudent.id]: null,
+        [outsideStudent.id]: null,
+      },
+    },
+    {
+      attendance: {
+        [student.id]: "出席",
+        [secondStudent.id]: null,
+        ["__proto__"]: null,
+      },
+    },
+  ];
+  for (const input of denied) {
+    const response = await recordAttendance(input);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: "沒有權限存取此課務紀錄。",
+    });
+  }
+  expect(
+    (await save({ change: { kind: "lesson", value: substitutedLesson } }))
+      .status
+  ).toBe(403);
+  expect(
+    (
+      await save({
+        operation: "assignTeacher",
+        teacherId: edit.value.id,
+        userId: null,
+      })
+    ).status
+  ).toBe(403);
+  expect((await (await read()).json()).revision).toBe("viewer:T001:1");
+
+  const userId = await t.run((ctx) =>
+    ctx.db.insert("users", {
+      email: viewer,
+      normalizedEmail: viewer,
+      name: "Viewer",
+      createdAt: 1,
+      lastSeenAt: 1,
+    })
+  );
+  signedIn = { user: { email: editor } };
+  expect(
+    (
+      await save({
+        operation: "assignTeacher",
+        teacherId: edit.value.id,
+        userId: null,
+      })
+    ).status
+  ).toBe(200);
+  signedIn = { user: { email: viewer } };
+  expect((await recordAttendance()).status).toBe(403);
+  signedIn = { user: { email: editor } };
+  expect(
+    (
+      await save({
+        operation: "assignTeacher",
+        teacherId: attendanceTeacher.id,
+        userId,
+        revision: 2,
+      })
+    ).status
+  ).toBe(200);
+  signedIn = { user: { email: viewer } };
+  expect((await recordAttendance()).status).toBe(409);
+  const reassigned = await (await read()).json();
+  expect(reassigned.revision).toBe("viewer:T002:3");
+  expect(
+    (await recordAttendance({ revision: reassigned.revision })).status
+  ).toBe(403);
+  const crewId = (await t.query(internal.crewEmails.list, {})).find(
+    (row) => row.email === viewer
+  )._id;
+  await t.mutation(internal.crewEmails.remove, { id: crewId });
+  expect(
+    (
+      await recordAttendance({
+        revision: reassigned.revision,
+        lessonId: substitutedLesson.id,
+        attendance: substitutedLesson.attendance,
+      })
+    ).status
+  ).toBe(403);
+});
+
 test("viewer reads scope every bucket and dated substitutions to the signed-in teacher", async () => {
   const original = edit.value;
   const substitute = { id: "T002", name: "Substitute", active: true };
@@ -426,7 +713,13 @@ test("viewer reads scope every bucket and dated substitutions to the signed-in t
       teachers: [substitute],
       students: [student, substituteStudent],
       timetable: [substituteSlot],
-      lessons: [{ ...taughtLesson, scheduled_teacher: substitute.id }],
+      lessons: [
+        {
+          ...taughtLesson,
+          scheduled_teacher: substitute.id,
+          isSubstitute: true,
+        },
+      ],
       historical_hours: [substituteHours],
       historical_attendance: [],
     },

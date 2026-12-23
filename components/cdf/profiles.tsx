@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Pencil, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
-import { hours, lessons, totals } from "@/lib/cdf/engine";
+import { lessons, totals } from "@/lib/cdf/engine";
 import type { Data, Lesson, Student, Teacher } from "@/lib/cdf/types";
 import { type DetailTarget } from "./details";
 import type { EditTarget } from "./edit/CdfEditor";
@@ -357,12 +357,12 @@ function TeacherHistory({
     (row) => row.teacher_id === teacher.id
   );
   const subtotal = teacherTotals.reduce((sum, row) => sum + row.hours, 0);
-  const rows: { date: string; amount: number; lesson?: Lesson }[] =
+  const rows: { date: string; historicalHours?: number; lesson?: Lesson }[] =
     teacherTotals
       .filter((row) => row.source === "historical" && row.hours > 0)
-      .map((row) => ({ date: row.date, amount: row.hours }));
+      .map((row) => ({ date: row.date, historicalHours: row.hours }));
   for (const lesson of creditedLessons(data, month, teacher.id)) {
-    rows.push({ date: lesson.date, amount: hours(lesson) ?? 0, lesson });
+    rows.push({ date: lesson.date, lesson });
   }
   rows.sort(
     (a, b) =>
@@ -378,9 +378,15 @@ function TeacherHistory({
         </strong>
       </p>
       {rows.length ? (
-        <ul className="divide-y divide-border">
-          {rows.map(({ date, amount, lesson }) => (
+        <ol className="divide-y divide-border">
+          {rows.map(({ date, historicalHours, lesson }, index) => (
             <li key={lesson?.id ?? date} className={historyRow}>
+              <span
+                className="min-w-[3ch] text-end tabular-nums text-text-muted"
+                aria-hidden="true"
+              >
+                {index + 1}.
+              </span>
               <time className={historyDate} dateTime={date}>
                 {displayDate(date)}
               </time>
@@ -398,15 +404,19 @@ function TeacherHistory({
                   </span>
                 </button>
               ) : (
-                <span>歷史教學時數</span>
+                <span>
+                  歷史教學時數
+                  {historicalHours !== undefined && historicalHours !== 1
+                    ? ` ${formatNumber(historicalHours)} 小時`
+                    : ""}
+                </span>
               )}
-              <span className="text-text-muted">
-                {formatNumber(amount)} 小時
-                {lesson && isSubstitute(lesson) ? "（代課）" : ""}
-              </span>
+              {lesson && isSubstitute(lesson) && (
+                <span className="text-text-muted">（代課）</span>
+              )}
             </li>
           ))}
-        </ul>
+        </ol>
       ) : (
         <p className="text-sm text-text-muted">這個月沒有已計時的課堂。</p>
       )}

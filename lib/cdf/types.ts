@@ -37,6 +37,8 @@ export type Lesson = {
   end: string;
   scheduled_teacher: string;
   actual_teacher?: string | null;
+  // Teacher-scoped reads redact the original teacher on substitute lessons.
+  isSubstitute?: boolean;
   attendance: Record<string, Status>;
   notes?: string;
   cancelled: boolean;

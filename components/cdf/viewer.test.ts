@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Data } from "@/lib/cdf/types";
 import { AttendancePage, HoursPage } from "./attendance-hours";
+import { DetailDialog } from "./details";
 import { ProfilesPage } from "./profiles";
 import { SchedulePage } from "./schedule";
 
@@ -48,11 +49,214 @@ test("assigned viewers see scoped records without all-teacher controls", () => {
   const attendance = renderToStaticMarkup(createElement(AttendancePage, props));
   assert.match(attendance, /Student One/);
   assert.match(attendance, /出席/);
-  assert.doesNotMatch(attendance, /所有教師|全部教師|全體教師|點名/);
+  assert.match(attendance, /> 點名<\/button>/);
+  assert.doesNotMatch(attendance, /所有教師|全部教師|全體教師/);
 
   const hours = renderToStaticMarkup(createElement(HoursPage, props));
   assert.match(hours, /Teacher One/);
   assert.doesNotMatch(hours, /搜尋教師|全體教師/);
+});
+
+test("unassigned viewers cannot open attendance marking", () => {
+  const attendance = renderToStaticMarkup(
+    createElement(AttendancePage, {
+      ...props,
+      data: { ...data, teachers: [] },
+    })
+  );
+  assert.doesNotMatch(attendance, /點名/);
+});
+
+test("assigned teachers can mark their saved and planned lessons from the selected date", () => {
+  const date = "2026-12-07";
+  const saved = { ...data.lessons[0], id: `${date}:C1`, date };
+  const day = renderToStaticMarkup(
+    createElement(DetailDialog, {
+      data: {
+        ...data,
+        lessons: [
+          saved,
+          { ...saved, id: `${date}:C2`, subject: "Cancelled", cancelled: true },
+          {
+            ...saved,
+            id: `${date}:C3`,
+            subject: "Other",
+            scheduled_teacher: "T2",
+          },
+        ],
+        timetable: [
+          {
+            class_id: "C4",
+            day: "Mon",
+            start: "11:00",
+            end: "12:00",
+            subject: "Planned",
+            teacher: "T1",
+            students: ["S1"],
+            from: date,
+            until: null,
+          },
+        ],
+      },
+      target: { kind: "day", date },
+      onClose() {},
+      attendance: {
+        revision: "viewer:T1:12",
+        async onSave() {},
+        onLesson() {},
+      },
+    })
+  );
+  assert.match(day, /點名日期.*type="date"[^>]+value="2026-12-07"/);
+  assert.match(day, /Planned/);
+  assert.match(day, /Cancelled/);
+  assert.equal(day.match(/儲存出席紀錄/g)?.length, 2);
+  assert.doesNotMatch(
+    day,
+    /Other|編輯課堂|編輯固定課堂|調班|課堂備註|新增學生/
+  );
+});
+
+test("assigned teachers can mark attendance from a lesson or open it from an attendance cell", () => {
+  const date = "2026-12-07";
+  const lesson = {
+    ...data.lessons[0],
+    id: `${date}:C1`,
+    date,
+    isSubstitute: true,
+  };
+  const dialog = {
+    data,
+    onClose() {},
+    attendance: { revision: "viewer:T1:12", async onSave() {}, onLesson() {} },
+  };
+  const detail = renderToStaticMarkup(
+    createElement(DetailDialog, {
+      ...dialog,
+      target: { kind: "lesson", lesson },
+    })
+  );
+  assert.match(detail, /（代課）/);
+  assert.match(detail, /aria-label="Student One（F.1）的出席狀態"/);
+  assert.match(detail, /<option value="出席" selected="">出席<\/option>/);
+  assert.doesNotMatch(detail, /老師請假|編輯課堂|原定/);
+  const cell = renderToStaticMarkup(
+    createElement(DetailDialog, {
+      ...dialog,
+      target: {
+        kind: "cell",
+        date,
+        student: data.students[0],
+        items: [{ lesson, status: "出席" }],
+      },
+    })
+  );
+  assert.match(cell, / 點名<\/button>/);
+  assert.doesNotMatch(cell, /<form\b/);
+
+  const legacy = renderToStaticMarkup(
+    createElement(DetailDialog, {
+      ...dialog,
+      target: { kind: "lesson", lesson: data.lessons[0] },
+    })
+  );
+  assert.doesNotMatch(legacy, /儲存出席紀錄/);
+});
+
+test("attendance shows records for the selected Monday to Sunday across years", () => {
+  const week = "2026-12-28";
+  const today = "2027-01-01";
+  const html = renderToStaticMarkup(
+    createElement(AttendancePage, {
+      ...props,
+      week,
+      today,
+      data: {
+        ...data,
+        timetable: [
+          {
+            class_id: "C1",
+            day: "Wed",
+            start: "09:00",
+            end: "10:00",
+            subject: "Piano",
+            teacher: "T1",
+            students: ["S1"],
+            from: "2026-12-30",
+            until: null,
+          },
+        ],
+        lessons: ["2026-12-27", week, "2027-01-03", "2027-01-04"].map(
+          (date) => ({ ...data.lessons[0], id: `${date}:C1`, date })
+        ),
+      },
+    })
+  );
+  assert.match(html, /2026年12月28日 至 2027年1月3日出席紀錄/);
+  assert.match(
+    html,
+    /type="date"[^>]+aria-label="選擇日期"[^>]+value="2026-12-28"/
+  );
+  assert.match(html, /aria-label="上一週"/);
+  assert.match(html, /aria-label="下一週"/);
+  assert.match(html, />本週<\/button>/);
+  assert.match(html, />首個完整課表週<\/button>/);
+  assert.deepEqual(
+    [...html.matchAll(/<time datetime="([^"]+)"/gi)].map((match) => match[1]),
+    ["2026-12-28", "2027-01-03"]
+  );
+});
+
+test("teaching hours still displays the full selected month", () => {
+  const html = renderToStaticMarkup(
+    createElement(HoursPage, { ...props, month: "2027-01" })
+  );
+  assert.match(html, /2027 年 1 月教學時數/);
+  assert.match(
+    html,
+    /type="month"[^>]+aria-label="選擇月份"[^>]+value="2027-01"/
+  );
+  assert.match(html, />本月<\/button>/);
+  assert.match(html, /datetime="2027-01-01"/i);
+  assert.match(html, /datetime="2027-01-31"/i);
+});
+
+test("teacher history numbers lessons and keeps the monthly total and substitute label", () => {
+  const lesson = data.lessons[0];
+  const html = renderToStaticMarkup(
+    createElement(ProfilesPage, {
+      ...props,
+      canEdit: true,
+      kind: "teachers",
+      personId: "T1",
+      data: {
+        ...data,
+        teachers: [
+          ...data.teachers,
+          { id: "T2", name: "Teacher Two", active: true },
+        ],
+        lessons: [
+          lesson,
+          {
+            ...lesson,
+            id: "2026-10-06:C1",
+            date: "2026-10-06",
+            scheduled_teacher: "T2",
+            actual_teacher: "T1",
+          },
+        ],
+        historical_hours: [{ teacher_id: "T1", date: "2026-10-01", hours: 3 }],
+      },
+    })
+  );
+  assert.match(html, /本月合計 .*5 小時/);
+  const history = html.match(/<ol\b[^>]*>(.*?)<\/ol>/)?.[1] ?? "";
+  assert.deepEqual(
+    [...history.matchAll(/>(\d+\.)<\/span>/g)].map((match) => match[1]),
+    ["1.", "2.", "3."]
+  );
+  assert.match(history, /10月6日.*（代課）.*10月5日.*歷史教學時數 3 小時/);
+  assert.doesNotMatch(history, /1 小時/);
 });
 
 test("profile links resolve against the viewer's scoped directory", () => {

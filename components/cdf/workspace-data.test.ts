@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Lesson } from "@/lib/cdf/types";
 import {
+  canRecordAttendance,
   resolveSnapshot,
   resolveViewerDetail,
   type Snapshot,
@@ -87,6 +88,51 @@ const viewer = {
   canEdit: false,
   data: { ...base.data, students: [base.data.students[0]], lessons: [lesson] },
 } satisfies Snapshot;
+
+test("assigned viewer day details survive polling and close when access changes", () => {
+  const target = { kind: "day", date } as const;
+  const refreshed = { ...viewer, revision: "T1:13" };
+  assert.equal(resolveViewerDetail(refreshed, viewer, target), target);
+  for (const teachers of [
+    [],
+    [{ id: "T2", name: "Replacement", active: true }],
+  ]) {
+    assert.equal(
+      resolveViewerDetail(
+        { ...refreshed, data: { ...refreshed.data, teachers } },
+        viewer,
+        target
+      ),
+      null
+    );
+  }
+  assert.equal(resolveViewerDetail(refreshed, base, target), null);
+});
+
+test("attendance marking requires an own retained lesson with students", () => {
+  const retained = { ...lesson, date: "2026-12-01" };
+  assert.equal(canRecordAttendance(viewer.data, retained), true);
+  assert.equal(
+    canRecordAttendance(viewer.data, { ...retained, planned: true }),
+    true
+  );
+  assert.equal(
+    canRecordAttendance(viewer.data, {
+      ...retained,
+      scheduled_teacher: "T2",
+      actual_teacher: "T1",
+    }),
+    true
+  );
+  for (const ineligible of [
+    lesson,
+    { ...retained, cancelled: true },
+    { ...retained, actual_teacher: "T2" },
+    { ...retained, attendance: {} },
+  ]) {
+    assert.equal(canRecordAttendance(viewer.data, ineligible), false);
+  }
+});
 
 test("viewer lesson details follow refreshes and close when the lesson or assignment disappears", () => {
   const target = { kind: "lesson", lesson } as const;

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { CalendarCheck, Pencil, X } from "lucide-react";
 import { hours, lessons } from "@/lib/cdf/engine";
 import type { Data, Lesson, Student } from "@/lib/cdf/types";
+import { AttendanceForm, type AttendanceSave } from "./attendance-form";
 import {
   actionClass,
   Empty,
@@ -12,6 +13,7 @@ import {
   StatusTag,
 } from "./controls";
 import type { EditTarget } from "./edit/CdfEditor";
+import { canRecordAttendance } from "./workspace-data";
 import {
   actualTeacher,
   attendanceTeacher,
@@ -38,6 +40,12 @@ export type DetailTarget =
       lessonId?: string;
     }
   | { kind: "day"; date: string };
+
+type AttendanceActions = {
+  revision: string;
+  onSave: AttendanceSave;
+  onLesson: (lesson: Lesson) => void;
+};
 
 export function LessonButton({
   data,
@@ -93,11 +101,13 @@ export function DetailDialog({
   target,
   onClose,
   onEdit,
+  attendance,
 }: {
   data: Data;
   target: DetailTarget;
   onClose: () => void;
   onEdit?: (target: EditTarget) => void;
+  attendance?: AttendanceActions;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [date, setDate] = useState(
@@ -160,11 +170,21 @@ export function DetailDialog({
                 }}
               />
             </label>
-            <DayLessons data={data} date={date} onEdit={onEdit} />
+            <DayLessons
+              data={data}
+              date={date}
+              onEdit={onEdit}
+              attendance={attendance}
+            />
           </>
         )}
         {target.kind === "lesson" && (
-          <LessonDetail data={data} lesson={target.lesson} onEdit={onEdit} />
+          <LessonDetail
+            data={data}
+            lesson={target.lesson}
+            onEdit={onEdit}
+            attendance={attendance}
+          />
         )}
         {target.kind === "cell" &&
           target.items.map((item) => (
@@ -175,6 +195,7 @@ export function DetailDialog({
               item={item}
               student={target.student}
               onEdit={onEdit}
+              attendance={attendance}
             />
           ))}
       </div>
@@ -186,15 +207,25 @@ function DayLessons({
   data,
   date,
   onEdit,
+  attendance,
 }: {
   data: Data;
   date: string;
   onEdit?: (target: EditTarget) => void;
+  attendance?: AttendanceActions;
 }) {
-  const records = lessons(data, date, date);
+  const records = lessons(data, date, date).filter(
+    (lesson) => !attendance || actualTeacher(lesson) === data.teachers[0]?.id
+  );
   if (!records.length) return <Empty>這天沒有課堂。</Empty>;
   return records.map((lesson) => (
-    <LessonDetail key={lesson.id} data={data} lesson={lesson} onEdit={onEdit} />
+    <LessonDetail
+      key={lesson.id}
+      data={data}
+      lesson={lesson}
+      onEdit={onEdit}
+      attendance={attendance}
+    />
   ));
 }
 
@@ -204,13 +235,19 @@ function LessonDetail({
   item,
   student,
   onEdit,
+  attendance,
 }: {
   data: Data;
   lesson: Lesson;
   item?: AttendanceItem;
   student?: Student;
   onEdit?: (target: EditTarget) => void;
+  attendance?: AttendanceActions;
 }) {
+  const marking =
+    attendance && !item?.historical && canRecordAttendance(data, lesson)
+      ? attendance
+      : undefined;
   const marks =
     student && item
       ? [[student.id, item.status] as const]
@@ -244,7 +281,8 @@ function LessonDetail({
         <dt className="text-text-muted">教師</dt>
         <dd>
           {teacher}
-          {substitute ? `（代課，原定 ${scheduled}）` : ""}
+          {substitute &&
+            (lesson.isSubstitute ? "（代課）" : `（代課，原定 ${scheduled}）`)}
         </dd>
         {!lesson.cancelled && amount !== null && (
           <>
@@ -254,7 +292,7 @@ function LessonDetail({
         )}
       </dl>
       {lesson.cancelled && <StatusTag status="已取消" />}
-      {marks.length > 0 && (
+      {marks.length > 0 && (!marking || item) && (
         <ul className="grid gap-1.5 border-t border-border pt-2">
           {marks.map(([id, status]) => (
             <li key={id} className="flex flex-wrap items-center gap-2 text-sm">
@@ -271,6 +309,28 @@ function LessonDetail({
           {displayLessonNotes(lesson.notes, data)}
         </p>
       )}
+      {marking &&
+        (item ? (
+          <button
+            type="button"
+            className={primaryClass}
+            onClick={() => marking.onLesson(lesson)}
+          >
+            <CalendarCheck size={14} aria-hidden="true" /> 點名
+          </button>
+        ) : (
+          <AttendanceForm
+            key={JSON.stringify([
+              lesson.id,
+              Object.keys(lesson.attendance).sort(),
+              substitute,
+            ])}
+            data={data}
+            lesson={lesson}
+            revision={marking.revision}
+            onSave={marking.onSave}
+          />
+        ))}
       {onEdit && (
         <div className="flex flex-wrap gap-2 pt-1">
           <button
