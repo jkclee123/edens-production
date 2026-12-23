@@ -31,6 +31,11 @@ import {
 } from "./view-data";
 import { Loading } from "@/components/Loading";
 import { ErrorState } from "@/components/ErrorState";
+import {
+  resolveSnapshot,
+  type Snapshot,
+  type SnapshotResponse,
+} from "./workspace-data";
 
 const sections = {
   attendance: { label: "出席紀錄", icon: CalendarCheck },
@@ -42,8 +47,7 @@ const sections = {
 
 export type CdfSection = keyof typeof sections;
 
-type Snapshot = { data: Data; revision: number; canEdit: boolean };
-type EditorState = { target: EditTarget; snapshot: Snapshot };
+type ModalState<Target> = { target: Target; snapshot: Snapshot };
 type Workspace = {
   data: Data;
   canEdit: boolean;
@@ -77,8 +81,8 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [detail, setDetail] = useState<DetailTarget | null>(null);
-  const [editor, setEditor] = useState<EditorState | null>(null);
+  const [detail, setDetail] = useState<ModalState<DetailTarget> | null>(null);
+  const [editor, setEditor] = useState<ModalState<EditTarget> | null>(null);
   const current = useRef<Snapshot | null>(null);
   const modal = useRef<"detail" | "edit" | null>(null);
   const read = useRef<AbortController | null>(null);
@@ -101,16 +105,26 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
     setError("未能存取 CDF 課務紀錄，請重新登入或聯絡管理員。");
   }, [applySnapshot]);
 
+  const dismissModal = useCallback(() => {
+    modal.current = null;
+    setDetail(null);
+    setEditor(null);
+    const lastOpener = opener.current;
+    opener.current = null;
+    requestAnimationFrame(() => {
+      if (lastOpener?.isConnected) lastOpener.focus({ preventScroll: true });
+    });
+  }, []);
+
   const refresh = useCallback(async () => {
-    if (modal.current || pendingSave.current || read.current || document.hidden)
-      return;
+    if (read.current || document.hidden) return;
     const active = new AbortController();
     read.current = active;
     setToday(hongKongToday());
     try {
       const known = current.current;
       const query = known
-        ? `?revision=${known.revision}&canEdit=${known.canEdit}`
+        ? `?revision=${known.revision}&canEdit=${known.canEdit}&delta=1`
         : "";
       const response = await fetch(`/api/cdf${query}`, {
         cache: "no-store",
@@ -126,14 +140,18 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
         return;
       }
       if (!response.ok) throw new Error();
-      const next: Snapshot = await response.json();
-      if (active.signal.aborted || modal.current || pendingSave.current) return;
+      const payload: SnapshotResponse = await response.json();
+      if (active.signal.aborted) return;
+      if (known?.canEdit && !payload.canEdit) {
+        if (modal.current === "edit") dismissModal();
+        setMessage("");
+      }
       if (
         !known ||
-        next.revision !== known.revision ||
-        next.canEdit !== known.canEdit
+        payload.revision !== known.revision ||
+        payload.canEdit !== known.canEdit
       )
-        applySnapshot(next);
+        applySnapshot(resolveSnapshot(known, payload));
       setError("");
     } catch {
       if (!active.signal.aborted) {
@@ -148,7 +166,7 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
         read.current = null;
       }
     }
-  }, [applySnapshot, clearAccess]);
+  }, [applySnapshot, clearAccess, dismissModal]);
 
   useEffect(() => {
     const onFocus = () => void refresh();
@@ -166,16 +184,9 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const closeModal = useCallback(() => {
-    modal.current = null;
-    setDetail(null);
-    setEditor(null);
-    const lastOpener = opener.current;
-    opener.current = null;
-    requestAnimationFrame(() => {
-      if (lastOpener?.isConnected) lastOpener.focus({ preventScroll: true });
-    });
+    dismissModal();
     void refresh();
-  }, [refresh]);
+  }, [dismissModal, refresh]);
 
   useEffect(() => {
     if (lastPath.current !== pathname) {
@@ -185,31 +196,33 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
     }
   }, [pathname, closeModal]);
 
-  function pauseRefresh() {
-    read.current?.abort();
-    read.current = null;
+  function rememberOpener() {
     if (!modal.current)
       opener.current = document.activeElement as HTMLElement | null;
   }
 
-  function openDetail(target: DetailTarget) {
-    pauseRefresh();
+  function openDetail(target: DetailTarget, value: Snapshot) {
+    if (!current.current) return;
+    rememberOpener();
     modal.current = "detail";
-    setDetail(target);
+    setDetail({ target, snapshot: value });
+    void refresh();
   }
 
-  function openEditor(target: EditTarget) {
-    const value = current.current;
-    if (!value?.canEdit) return;
-    pauseRefresh();
+  function openEditor(target: EditTarget, value: Snapshot) {
+    if (!current.current?.canEdit || pendingSave.current) return;
+    rememberOpener();
     modal.current = "edit";
     setDetail(null);
     setEditor({ target, snapshot: value });
     setMessage("");
+    void refresh();
   }
 
   async function save(change: Change) {
     if (!editor || pendingSave.current) throw new Error("請稍候再試。");
+    if (!current.current?.canEdit)
+      throw new Error("你沒有編輯 CDF 課務紀錄的權限。");
     pendingSave.current = true;
     try {
       let response: Response;
@@ -224,6 +237,8 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
       }
 
       if (response.status === 401 || response.status === 403) {
+        read.current?.abort();
+        read.current = null;
         clearAccess();
         throw new Error("你沒有編輯 CDF 課務紀錄的權限。");
       }
@@ -237,11 +252,13 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
             : "無法儲存紀錄，請稍後重試。"
         );
       }
-
-      setMessage("紀錄已儲存。");
     } finally {
       pendingSave.current = false;
     }
+    if (!current.current?.canEdit || modal.current !== "edit") return;
+    read.current?.abort();
+    read.current = null;
+    setMessage("紀錄已儲存。");
     closeModal();
   }
 
@@ -264,8 +281,8 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
           week,
           onMonth: setMonth,
           onWeek: setWeek,
-          onEdit: openEditor,
-          onDetail: openDetail,
+          onEdit: (target: EditTarget) => openEditor(target, snapshot),
+          onDetail: (target: DetailTarget) => openDetail(target, snapshot),
         }
       : null;
 
@@ -325,10 +342,14 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
       )}
       {snapshot && detail && (
         <DetailDialog
-          data={snapshot.data}
-          target={detail}
+          data={detail.snapshot.data}
+          target={detail.target}
           onClose={closeModal}
-          onEdit={snapshot.canEdit ? openEditor : undefined}
+          onEdit={
+            snapshot.canEdit
+              ? (target) => openEditor(target, detail.snapshot)
+              : undefined
+          }
         />
       )}
       {editor && (

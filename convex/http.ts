@@ -14,7 +14,7 @@ http.route({
     if (!key || request.headers.get("Authorization") !== `Bearer ${key}`) {
       return new Response(null, { status: 403 });
     }
-    const { email, operation, revision, previouslyEditable, change } =
+    const { email, operation, revision, previouslyEditable, acceptDelta, change } =
       await request.json();
     try {
       if (operation === "read") {
@@ -22,6 +22,7 @@ http.route({
           email,
           revision,
           previouslyEditable,
+          acceptDelta,
         });
         if (result === null) return new Response(null, { status: 204 });
         return Response.json(result, {

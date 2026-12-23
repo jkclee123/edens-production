@@ -47,6 +47,7 @@ export type HistoricalHours = {
   teacher_id: string;
   date: string;
   hours: number;
+  superseded?: boolean;
 };
 
 export type HistoricalAttendance = {
@@ -62,6 +63,11 @@ export type Data = {
   lessons: Lesson[];
   historical_hours: HistoricalHours[];
   historical_attendance: HistoricalAttendance[];
+};
+
+// CDF rows keep their original positions across edits. New rows append.
+export type DataDelta = {
+  [Table in keyof Data]?: { position: number; value: Data[Table][number] }[];
 };
 
 type SlotEdit = { value: Slot; originalFrom?: string };

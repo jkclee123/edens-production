@@ -221,25 +221,42 @@ function AttendanceCell({
 
 export function HoursPage({ data, month, today, onMonth }: MonthProps) {
   const [search, setSearch] = useState("");
-  const dates = monthDates(month);
-  const rows = totals(data, month);
-  const recorded = new Set(rows.map((row) => row.date));
-  const teachers = orderedTeachers(data).filter((teacher) =>
-    matches(teacher, search)
-  );
-  const teacherIds = new Set(teachers.map((teacher) => teacher.id));
-  const total = rows.reduce(
-    (sum, row) => (teacherIds.has(row.teacher_id) ? sum + row.hours : sum),
-    0
-  );
-  const missing = data.historical_attendance.filter(
-    (row) =>
-      row.date.startsWith(`${month}-`) &&
-      !recorded.has(row.date) &&
-      Object.values(row.attendance).some(
-        (status) => status === "出席" || status === "缺席"
-      )
-  );
+  const dates = useMemo(() => monthDates(month), [month]);
+  const ordered = useMemo(() => orderedTeachers(data), [data]);
+  const { byTeacher, missing } = useMemo(() => {
+    const byTeacher = new Map<
+      string,
+      { daily: Map<string, number>; subtotal: number }
+    >();
+    const recorded = new Set<string>();
+    for (const row of totals(data, month)) {
+      let summary = byTeacher.get(row.teacher_id);
+      if (!summary) {
+        summary = { daily: new Map(), subtotal: 0 };
+        byTeacher.set(row.teacher_id, summary);
+      }
+      summary.daily.set(row.date, row.hours);
+      summary.subtotal += row.hours;
+      recorded.add(row.date);
+    }
+    const missing = data.historical_attendance.filter(
+      (row) =>
+        row.date.startsWith(`${month}-`) &&
+        !recorded.has(row.date) &&
+        Object.values(row.attendance).some(
+          (status) => status === "出席" || status === "缺席"
+        )
+    );
+    return { byTeacher, missing };
+  }, [data, month]);
+  const { teachers, total } = useMemo(() => {
+    const teachers = ordered.filter((teacher) => matches(teacher, search));
+    const total = teachers.reduce(
+      (sum, teacher) => sum + (byTeacher.get(teacher.id)?.subtotal ?? 0),
+      0
+    );
+    return { teachers, total };
+  }, [ordered, search, byTeacher]);
 
   return (
     <section aria-label="每月教學時數" className={panelClass}>
@@ -287,13 +304,7 @@ export function HoursPage({ data, month, today, onMonth }: MonthProps) {
           </thead>
           <tbody>
             {teachers.map((teacher) => {
-              const entries = rows.filter(
-                (row) => row.teacher_id === teacher.id
-              );
-              const daily = new Map(
-                entries.map((row) => [row.date, row.hours])
-              );
-              const subtotal = entries.reduce((sum, row) => sum + row.hours, 0);
+              const summary = byTeacher.get(teacher.id);
               return (
                 <tr key={teacher.id}>
                   <th scope="row" className={stickyRow}>
@@ -305,10 +316,10 @@ export function HoursPage({ data, month, today, onMonth }: MonthProps) {
                     </Link>
                   </th>
                   <td className="border-b border-r border-border bg-surface-elevated px-2 py-2 text-center font-mono font-medium">
-                    {formatNumber(subtotal)}
+                    {formatNumber(summary?.subtotal ?? 0)}
                   </td>
                   {dates.map((date) => {
-                    const amount = daily.get(date);
+                    const amount = summary?.daily.get(date);
                     return (
                       <td
                         key={date}

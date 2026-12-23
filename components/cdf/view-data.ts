@@ -183,8 +183,16 @@ export function attendanceIndex(
         .get(id)
         ?.get(row.date)
         ?.filter((item) => item.lesson.scheduled_teacher === teacher);
-      if (matches?.length === 1 && !matches[0].status) {
-        Object.assign(matches[0], { status, historical: true });
+      const item = matches?.length === 1 ? matches[0] : undefined;
+      if (
+        item &&
+        !item.status &&
+        !isSubstitute(item.lesson) &&
+        !Object.values(item.lesson.attendance).some(
+          (mark) => mark === "出席" || mark === "缺席"
+        )
+      ) {
+        Object.assign(item, { status, historical: true });
       }
     }
   }

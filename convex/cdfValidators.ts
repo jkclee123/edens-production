@@ -63,6 +63,7 @@ export const historicalHours = v.object({
   teacher_id: v.string(),
   date: v.string(),
   hours: v.number(),
+  superseded: v.optional(v.boolean()),
 });
 
 export const historicalAttendance = v.object({

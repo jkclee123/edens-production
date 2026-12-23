@@ -48,7 +48,11 @@ async function handle(request: Request) {
       ...(Number.isSafeInteger(revision) &&
       revision > 0 &&
       (lastRole === "true" || lastRole === "false")
-        ? { revision, previouslyEditable: lastRole === "true" }
+        ? {
+            revision,
+            previouslyEditable: lastRole === "true",
+            ...(params.get("delta") === "1" && { acceptDelta: true }),
+          }
         : {}),
     };
   }

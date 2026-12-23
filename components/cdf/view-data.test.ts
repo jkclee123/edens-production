@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { lessons, totals } from "@/lib/cdf/engine";
 import type { Data, Lesson, Slot } from "@/lib/cdf/types";
 import { AttendancePage } from "./attendance-hours";
+import { ProfilesPage } from "./profiles";
 import {
   attendanceIndex,
   attendanceTeacher,
@@ -227,6 +228,49 @@ test("links a historical teacher absence only to a unique unmarked lesson", () =
     timetable: [slot, { ...second, teacher: slot.teacher }],
   })?.get(date);
   assert.equal(ambiguous, undefined);
+});
+
+test("does not overlay historical teacher absence on substituted or taught lessons", () => {
+  const data: Data = {
+    ...fixture,
+    historical_attendance: [
+      {
+        date,
+        attendance: { S001: "老師請假" },
+        absent_teachers: { S001: slot.teacher },
+      },
+    ],
+  };
+  const unmarked = { S001: null };
+  const conflicting = [
+    saved(slot, { actual_teacher: "T003", attendance: unmarked }),
+    saved(slot, { attendance: { ...unmarked, S002: "出席" } }),
+    saved(slot, { attendance: { ...unmarked, S002: "缺席" } }),
+  ];
+  for (const lesson of conflicting) {
+    assert.equal(index({ ...data, lessons: [lesson] }), undefined);
+  }
+});
+
+test("an explicit missing profile does not display the first editable result", () => {
+  const props = {
+    data: fixture,
+    kind: "students" as const,
+    month: "2030-01",
+    today: date,
+    canEdit: true,
+    onMonth() {},
+    onEdit() {},
+    onDetail() {},
+  };
+  const missing = renderToStaticMarkup(
+    createElement(ProfilesPage, { ...props, personId: "S999" })
+  );
+  assert.match(missing, /Example Student/);
+  assert.doesNotMatch(missing, /aria-current|編輯學生/);
+  const list = renderToStaticMarkup(createElement(ProfilesPage, props));
+  assert.match(list, /aria-current="true"/);
+  assert.match(list, /編輯學生/);
 });
 
 test("keeps zero-hour rows in monthly totals and credits only the actual teacher in history", () => {

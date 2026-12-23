@@ -1,7 +1,16 @@
-import { lessons, validate } from "./engine.js";
+import { lessons, supersedeHistoricalHours, validate } from "./engine.js";
 import type { Change, Data, Lesson, Slot } from "./types";
 
 export const FIRST_RETAINED_DATE = "2026-12-01";
+
+// Splitting a version preserves its old schedule before the effective date.
+// Use the same boundary when loading dated exceptions and checking clashes.
+export function firstSlotEditDate(change: Extract<Change, { kind: "slot" | "slots" }>) {
+  if (change.kind === "slot") return change.value.from;
+  return change.values.reduce<string | undefined>((first, { value }) =>
+    first === undefined || value.from < first ? value.from : first, undefined
+  ) ?? FIRST_RETAINED_DATE;
+}
 
 function upsert<T extends { id: string }>(rows: T[], value: T): T[] {
   const index = rows.findIndex(({ id }) => id === value.id);
@@ -90,6 +99,7 @@ function verifyTransfer(data: Data, source: Lesson, destination: Lesson) {
 
 export function applyChange(data: Data, change: Change): Data {
   let next: Data;
+  let editedLessons: Lesson[] | undefined;
   switch (change.kind) {
     case "student":
       next = { ...data, students: upsert(data.students, change.value) };
@@ -97,9 +107,12 @@ export function applyChange(data: Data, change: Change): Data {
     case "teacher":
       next = { ...data, teachers: upsert(data.teachers, change.value) };
       break;
-    case "lesson":
-      next = { ...data, lessons: upsert(data.lessons, savedLesson(change.value)) };
+    case "lesson": {
+      const lesson = savedLesson(change.value);
+      next = { ...data, lessons: upsert(data.lessons, lesson) };
+      editedLessons = [lesson];
       break;
+    }
     case "slot":
       next = { ...data, timetable: editSlot(data.timetable, change) };
       break;
@@ -108,6 +121,7 @@ export function applyChange(data: Data, change: Change): Data {
       const destination = savedLesson(change.destination);
       verifyTransfer(data, source, destination);
       next = { ...data, lessons: upsert(upsert(data.lessons, source), destination) };
+      editedLessons = [source, destination];
       break;
     }
     case "slots":
@@ -116,7 +130,22 @@ export function applyChange(data: Data, change: Change): Data {
       break;
   }
 
-  const [problem] = validate(next);
+  if (editedLessons) {
+    const [{ date }] = editedLessons;
+    next.historical_hours = supersedeHistoricalHours(data, next, date);
+    const [problem] = validate({
+      ...next,
+      lessons: next.lessons.filter(lesson => lesson.date === date),
+      historical_hours: next.historical_hours.filter(row => row.date === date),
+      historical_attendance: [],
+    }, { changedLessonIds: new Set(editedLessons.map(({ id }) => id)) });
+    if (problem) throw new Error(problem);
+    return next;
+  }
+
+  const [problem] = validate(next, change.kind === "slot" || change.kind === "slots"
+    ? { timetableFrom: firstSlotEditDate(change) }
+    : undefined);
   if (problem) throw new Error(problem);
   return next;
 }

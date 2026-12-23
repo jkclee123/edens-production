@@ -39,8 +39,12 @@ import {
 
 type Person = Student | Teacher;
 
+function isStudent(person: Person): person is Student {
+  return "grade" in person;
+}
+
 function profileDetails(person: Person) {
-  return ["grade" in person && person.grade, !person.active && "停用"]
+  return [isStudent(person) && person.grade, !person.active && "停用"]
     .filter(Boolean)
     .join(" · ");
 }
@@ -66,17 +70,24 @@ export function ProfilesPage({
   onEdit: (target: EditTarget) => void;
   onDetail: (target: DetailTarget) => void;
 }) {
-  const [search, setSearch] = useState("");
-  const [all, setAll] = useState(() =>
-    data.students.some((student) => student.id === personId && !student.active)
-  );
   const students = kind === "students";
+  const [search, setSearch] = useState("");
+  const [all, setAll] = useState(
+    () =>
+      students &&
+      data.students.some(
+        (student) => student.id === personId && !student.active
+      )
+  );
   const label = students ? "學生" : "教師";
   const directory: Person[] = students
     ? data.students.filter((student) => student.active || all)
     : orderedTeachers(data);
   const results = directory.filter((person) => matches(person, search));
-  const person = results.find((item) => item.id === personId) ?? results[0];
+  const person =
+    personId === undefined
+      ? results[0]
+      : results.find((item) => item.id === personId);
   const details = person ? profileDetails(person) : "";
   const recurring = person
     ? data.timetable
@@ -142,7 +153,7 @@ export function ProfilesPage({
           <Empty>沒有符合條件的結果。</Empty>
         )}
       </section>
-      {person && (
+      {person ? (
         <article className={panelClass}>
           <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-4 sm:px-5">
             <span
@@ -163,7 +174,7 @@ export function ProfilesPage({
                 className={actionClass}
                 onClick={() =>
                   onEdit(
-                    "grade" in person
+                    isStudent(person)
                       ? { kind: "student", value: person }
                       : { kind: "teacher", value: person }
                   )
@@ -234,7 +245,7 @@ export function ProfilesPage({
           <section className="space-y-3 px-4 py-4 sm:px-5">
             <h3 className="text-sm font-semibold">{displayMonth(month)}紀錄</h3>
             <PeriodControl value={month} today={today} onChange={onMonth} />
-            {"grade" in person ? (
+            {isStudent(person) ? (
               <StudentHistory
                 data={data}
                 student={person}
@@ -251,7 +262,11 @@ export function ProfilesPage({
             )}
           </section>
         </article>
-      )}
+      ) : personId !== undefined ? (
+        <div className={panelClass}>
+          <Empty>名單中沒有顯示這位{label}。</Empty>
+        </div>
+      ) : null}
     </div>
   );
 }

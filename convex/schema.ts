@@ -9,20 +9,35 @@ import {
   teacher,
 } from "./cdfValidators";
 
+const cdfRow = { position: v.number(), changedRevision: v.optional(v.number()) };
+
 export default defineSchema({
-  cdfStudents: defineTable({ position: v.number(), value: student })
-    .index("by_position", ["position"]),
-  cdfTeachers: defineTable({ position: v.number(), value: teacher })
-    .index("by_position", ["position"]),
-  cdfTimetable: defineTable({ position: v.number(), value: slot })
-    .index("by_position", ["position"]),
-  cdfLessons: defineTable({ position: v.number(), value: lesson })
-    .index("by_position", ["position"]),
-  cdfHistoricalHours: defineTable({ position: v.number(), value: historicalHours })
-    .index("by_position", ["position"]),
+  cdfStudents: defineTable({ ...cdfRow, value: student })
+    .index("by_position", ["position"])
+    .index("by_person_id", ["value.id"])
+    .index("by_changed_revision", ["changedRevision"]),
+  cdfTeachers: defineTable({ ...cdfRow, value: teacher })
+    .index("by_position", ["position"])
+    .index("by_person_id", ["value.id"])
+    .index("by_changed_revision", ["changedRevision"]),
+  cdfTimetable: defineTable({ ...cdfRow, value: slot })
+    .index("by_position", ["position"])
+    .index("by_day_position", ["value.day", "position"])
+    .index("by_changed_revision", ["changedRevision"]),
+  cdfLessons: defineTable({ ...cdfRow, value: lesson })
+    .index("by_position", ["position"])
+    .index("by_date_position", ["value.date", "position"])
+    .index("by_changed_revision", ["changedRevision"]),
+  cdfHistoricalHours: defineTable({ ...cdfRow, value: historicalHours })
+    .index("by_position", ["position"])
+    .index("by_date_position", ["value.date", "position"])
+    .index("by_changed_revision", ["changedRevision"]),
   cdfHistoricalAttendance: defineTable({ position: v.number(), value: historicalAttendance })
     .index("by_position", ["position"]),
-  cdfState: defineTable({ revision: v.number() }),
+  cdfState: defineTable({
+    revision: v.number(),
+    deltaBaseRevision: v.optional(v.number()),
+  }),
   cdfAudit: defineTable({
     revision: v.number(),
     actor: v.string(),

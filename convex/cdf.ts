@@ -4,7 +4,12 @@ import { today } from "../lib/cdf/engine.js";
 import type { Change, Data } from "../lib/cdf/types";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { requireCdfAccess } from "./cdfAuth";
-import { loadCdf, writeCdf } from "./cdfStore";
+import {
+  loadCdfData,
+  loadCdfDelta,
+  loadCdfForChange,
+  writeCdf,
+} from "./cdfStore";
 import { change } from "./cdfValidators";
 
 const access = { email: v.string() };
@@ -14,14 +19,34 @@ export const read = internalQuery({
     ...access,
     revision: v.optional(v.number()),
     previouslyEditable: v.optional(v.boolean()),
+    acceptDelta: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const canEdit = await requireCdfAccess(ctx, args);
-    if (args.revision !== undefined && args.previouslyEditable === canEdit) {
-      const current = await ctx.db.query("cdfState").unique();
-      if (current?.revision === args.revision) return null;
+    const state = await ctx.db.query("cdfState").unique();
+    const knownRevision = args.revision;
+    if (
+      state &&
+      knownRevision !== undefined &&
+      args.previouslyEditable === canEdit
+    ) {
+      if (state.revision === knownRevision) return null;
+      if (
+        args.acceptDelta &&
+        Number.isSafeInteger(knownRevision) &&
+        knownRevision > 0 &&
+        state.deltaBaseRevision !== undefined &&
+        knownRevision >= state.deltaBaseRevision &&
+        knownRevision < state.revision
+      ) {
+        return {
+          revision: state.revision,
+          canEdit,
+          delta: await loadCdfDelta(ctx.db, knownRevision),
+        };
+      }
     }
-    const { data, state } = await loadCdf(ctx.db);
+    const { data } = await loadCdfData(ctx.db);
     return { data, revision: state?.revision ?? 0, canEdit };
   },
 });
@@ -62,8 +87,14 @@ function changeMessage(error: unknown) {
     return "同一課堂的生效日期不能重疊。";
   if (message.includes("transfer"))
     return "請選擇同日兩堂未取消的課堂，調班後的點名必須留空。";
+  if (message.includes("teacher absence with a substitute")) {
+    return "課堂已有代課老師，請移除點名中的老師請假。";
+  }
   if (message.includes("teacher absence"))
     return "老師請假時不能同時記錄出席或缺席。";
+  if (message.includes("Conflicting teacher hours")) {
+    return "課堂與歷史工時紀錄有衝突，請檢查當天的點名及教師資料。";
+  }
   if (message.includes("date")) return "請檢查日期及課堂的生效期間。";
   return "未能儲存，請檢查姓名、課堂時間、教師及學生名單。";
 }
@@ -72,20 +103,21 @@ export const save = internalMutation({
   args: { ...access, revision: v.number(), change },
   handler: async (ctx, args) => {
     await requireCdfAccess(ctx, { email: args.email }, true);
-    const current = await loadCdf(ctx.db);
-    if (!current.state) {
+    const state = await ctx.db.query("cdfState").unique();
+    if (!state) {
       throw new ConvexError({
         code: "CDF_NOT_INITIALIZED",
         message: "尚未匯入課務資料。",
       });
     }
-    if (args.revision !== current.state.revision) {
+    if (args.revision !== state.revision) {
       throw new ConvexError({
         code: "CDF_STALE_REVISION",
         message: "紀錄已更新，請重新載入後再修改。",
       });
     }
 
+    const current = await loadCdfForChange(ctx.db, args.change);
     let data: Data;
     try {
       data = applyChange(current.data, args.change);
@@ -96,10 +128,14 @@ export const save = internalMutation({
       });
     }
 
-    const revision = current.state.revision + 1;
+    const revision = state.revision + 1;
     const at = Date.now();
-    await writeCdf(ctx.db, current.rows, data);
-    await ctx.db.patch("cdfState", current.state._id, { revision });
+    await writeCdf(ctx.db, current.rows, data, revision);
+    // Earlier revisions may include changes that predate row-level revision tracking.
+    await ctx.db.patch("cdfState", state._id, {
+      revision,
+      deltaBaseRevision: state.deltaBaseRevision ?? state.revision,
+    });
     await ctx.db.insert("cdfAudit", {
       revision,
       actor: args.email.trim().toLowerCase(),
