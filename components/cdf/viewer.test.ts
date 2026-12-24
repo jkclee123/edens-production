@@ -138,6 +138,9 @@ test("assigned teachers can mark their saved and planned lessons from the select
   assert.match(day, /Planned/);
   assert.match(day, /Cancelled/);
   assert.equal(day.match(/儲存出席紀錄/g)?.length, 2);
+  for (const status of ["假期", "天氣"]) {
+    assert.equal(day.match(new RegExp(`value="${status}"`, "g"))?.length, 4);
+  }
   assert.doesNotMatch(
     day,
     /Other|編輯課堂|編輯固定課堂|調班|課堂備註|新增學生/
@@ -233,8 +236,55 @@ test("attendance shows records for the selected Monday to Sunday across years", 
   assert.match(html, /aria-label="首個完整課表週"/);
   assert.deepEqual(
     [...html.matchAll(/<time datetime="([^"]+)"/gi)].map((match) => match[1]),
-    ["2026-12-28", "2027-01-03"]
+    ["2027-01-01", "2026-12-28", "2027-01-03"]
   );
+});
+
+test("timetable and attendance name a festival closure while showing saved lessons", () => {
+  const date = "2027-02-07";
+  const week = "2027-02-01";
+  const saved = { ...data.lessons[0], id: `${date}:C1`, date };
+  const holidayData: Data = {
+    ...data,
+    timetable: [{
+      class_id: "C2", day: "Sun", start: "11:00", end: "12:00", subject: "Skipped class",
+      teacher: "T1", students: ["S1"], from: "2026-12-01", until: null,
+    }],
+    lessons: [saved],
+  };
+  for (const Page of [SchedulePage, AttendancePage]) {
+    const html = renderToStaticMarkup(createElement(Page, { ...props, data: holidayData, week, today: date }));
+    assert.match(html, /農曆年初二 · 固定課堂停課/);
+    assert.doesNotMatch(html, /Skipped class/);
+  }
+  const dialog = (lessons: Data["lessons"]) => renderToStaticMarkup(
+    createElement(DetailDialog, {
+      data: { ...holidayData, lessons },
+      target: { kind: "day", date },
+      onClose() {},
+    })
+  );
+  assert.match(dialog([]), /農曆年初二，固定課堂停課。/);
+  assert.match(dialog([saved]), /Piano.*0 小時.*假期.*出席/);
+});
+
+test("missing historical hours are flagged only on teaching days", () => {
+  const html = renderToStaticMarkup(
+    createElement(HoursPage, {
+      ...props,
+      month: "2027-01",
+      data: {
+        ...data,
+        historical_attendance: ["2027-01-01", "2027-01-03"].map((date) => ({
+          date,
+          attendance: { S1: "出席" },
+        })),
+      },
+    })
+  );
+  const note = html.match(/<p role="note"[^>]*>(.*?)<\/p>/)?.[1] ?? "";
+  assert.match(note, /1月3日/);
+  assert.doesNotMatch(note, /1月1日/);
 });
 
 test("teaching hours still displays the full selected month", () => {
@@ -275,7 +325,7 @@ test("teacher history numbers records from earliest to latest and keeps totals a
             actual_teacher: "T1",
           },
         ],
-        historical_hours: [{ teacher_id: "T1", date: "2026-10-01", hours: 3 }],
+        historical_hours: [{ teacher_id: "T1", date: "2026-10-02", hours: 3 }],
       },
     })
   );
@@ -287,7 +337,7 @@ test("teacher history numbers records from earliest to latest and keeps totals a
   );
   assert.match(
     history,
-    /10月1日.*歷史教學時數 3 小時.*10月5日.*10月6日.*（代課）/
+    /10月2日.*歷史教學時數 3 小時.*10月5日.*10月6日.*（代課）/
   );
   assert.doesNotMatch(history, /1 小時/);
 });

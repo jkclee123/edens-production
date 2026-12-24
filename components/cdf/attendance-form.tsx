@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Select } from "@/components/ui";
+import { closureStatus } from "@/lib/cdf/engine";
 import type { Data, Lesson, Status } from "@/lib/cdf/types";
 import { actionClass, primaryClass } from "./controls";
 import { attendanceError, statusOptions } from "./edit/editChanges";
@@ -46,6 +47,7 @@ export function AttendanceForm({
     ? statusOptions.filter(({ value }) => value !== "老師請假")
     : statusOptions;
   const invalid = attendanceError(marks, substitute);
+  const closure = closureStatus({ date: lesson.date, attendance: marks });
 
   function update(marks: Lesson["attendance"]) {
     setDraft({ original: draft?.original ?? original, marks });
@@ -134,6 +136,11 @@ export function AttendanceForm({
           </div>
         ) : (
           <>
+            {changed && closure && !invalid && (
+              <p role="status" className="text-sm text-text-muted">
+                {closure}停課，整堂課不計入教學時數。
+              </p>
+            )}
             {(error || invalid) && (
               <p role="alert" className="text-sm text-amber-300">
                 {error || invalid}

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CalendarCheck, Pencil, X } from "lucide-react";
-import { hours, lessons } from "@/lib/cdf/engine";
+import { closureStatus, hours, lessons } from "@/lib/cdf/engine";
+import { holidayName } from "@/lib/cdf/holidays";
 import type { Data, Lesson, Student } from "@/lib/cdf/types";
 import { AttendanceForm, type AttendanceSave } from "./attendance-form";
 import {
@@ -58,6 +59,9 @@ export function LessonButton({
   color?: string;
 }) {
   const { teacherId, teacherAbsent } = scheduleTeacher(lesson);
+  const status = lesson.cancelled
+    ? "已取消"
+    : closureStatus(lesson) ?? (teacherAbsent ? "老師請假" : undefined);
   const teacher = teacherName(data, teacherId);
   const students = Object.keys(lesson.attendance)
     .map((id) => studentName(data, id))
@@ -81,14 +85,9 @@ export function LessonButton({
       {students && (
         <span className="text-xs text-text-muted break-words">{students}</span>
       )}
-      {lesson.cancelled && (
+      {status && (
         <span>
-          <StatusTag status="已取消" />
-        </span>
-      )}
-      {!lesson.cancelled && teacherAbsent && (
-        <span>
-          <StatusTag status="老師請假" />
+          <StatusTag status={status} />
         </span>
       )}
     </button>
@@ -217,7 +216,12 @@ function DayLessons({
   const records = lessons(data, date, date).filter(
     (lesson) => !attendance || actualTeacher(lesson) === data.teachers[0]?.id
   );
-  if (!records.length) return <Empty>這天沒有課堂。</Empty>;
+  if (!records.length) {
+    const holiday = holidayName(date);
+    return (
+      <Empty>{holiday ? `${holiday}，固定課堂停課。` : "這天沒有課堂。"}</Empty>
+    );
+  }
   return records.map((lesson) => (
     <LessonDetail
       key={lesson.id}
@@ -247,6 +251,8 @@ function LessonDetail({
   onEdit?: (target: EditTarget) => void;
   attendance?: AttendanceActions;
 }) {
+  const closure = closureStatus(lesson);
+  const holiday = holidayName(lesson.date);
   const marking =
     attendance && !item?.historical && canRecordAttendance(data, lesson)
       ? attendance
@@ -255,7 +261,8 @@ function LessonDetail({
     student && item
       ? [[student.id, item.status] as const]
       : Object.entries(lesson.attendance).map(
-          ([id, mark]) => [id, lesson.cancelled ? "已取消" : mark] as const
+          ([id, mark]) =>
+            [id, lesson.cancelled ? "已取消" : mark ?? closure ?? null] as const
         );
   const teacherMissed =
     marks.length > 0 && marks.every(([, mark]) => mark === "老師請假");
@@ -292,6 +299,12 @@ function LessonDetail({
         )}
       </dl>
       {lesson.cancelled && <StatusTag status="已取消" />}
+      {!lesson.cancelled && closure && (
+        <p className="flex items-center gap-2 text-xs text-text-muted">
+          <StatusTag status={closure} />
+          {holiday}
+        </p>
+      )}
       {marks.length > 0 && (!marking || item) && (
         <ul className="grid gap-1.5 border-t border-border pt-2">
           {marks.map(([id, status]) => (

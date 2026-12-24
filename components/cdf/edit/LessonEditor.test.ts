@@ -55,6 +55,9 @@ test("editing shows the lesson summary and attendance with secondary sections cl
   assert.doesNotMatch(html, /<details\b[^>]*\bopen=/);
   assert.match(html, /aria-label="全班點名"/);
   assert.match(html, /aria-label="學生甲（F\.1）的出席狀態"/);
+  for (const status of ["假期", "天氣"]) {
+    assert.equal(html.match(new RegExp(`value="${status}"`, "g"))?.length, 3);
+  }
   assert.match(html, /有代課老師時，請按學生實際出席情況點名。/);
   assert.doesNotMatch(html, />套用</);
 });

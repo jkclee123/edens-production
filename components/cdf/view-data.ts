@@ -1,4 +1,4 @@
-import { hours } from "@/lib/cdf/engine";
+import { closureStatus, hours } from "@/lib/cdf/engine";
 import type { Data, Lesson } from "@/lib/cdf/types";
 
 export const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
@@ -178,9 +178,10 @@ export function attendanceIndex(
 
   for (const lesson of lessons) {
     if (!dateSet.has(lesson.date)) continue;
+    const closure = closureStatus(lesson);
     for (const [id, status] of Object.entries(lesson.attendance)) {
       itemsFor(id, lesson.date).push({
-        status: lesson.cancelled ? "已取消" : status,
+        status: lesson.cancelled ? "已取消" : status ?? closure ?? null,
         lesson,
       });
     }

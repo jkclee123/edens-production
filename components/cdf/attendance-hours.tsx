@@ -4,6 +4,7 @@ import { CalendarCheck } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { totals, week as weekLessons } from "@/lib/cdf/engine";
+import { holidayName } from "@/lib/cdf/holidays";
 import type { Data, Student } from "@/lib/cdf/types";
 import {
   DayColumns,
@@ -78,6 +79,10 @@ export function AttendancePage({
   const dates = days.filter((date) =>
     students.some((student) => index.get(student.id)?.has(date))
   );
+  const holidays = days.flatMap((date) => {
+    const name = holidayName(date);
+    return name ? [{ date, name }] : [];
+  });
   const teacherNames = new Map(
     data.teachers.map((teacher) => [teacher.id, teacher.name])
   );
@@ -113,6 +118,16 @@ export function AttendancePage({
           </button>
         )}
       </div>
+      {holidays.length > 0 && (
+        <ul className="space-y-1 border-b border-border px-4 py-2 text-xs text-sky-200">
+          {holidays.map(({ date, name }) => (
+            <li key={date}>
+              <time dateTime={date}>{displayDate(date)}</time>
+              {` · ${name} · 固定課堂停課`}
+            </li>
+          ))}
+        </ul>
+      )}
       {dates.length ? (
         <>
           <ScrollTable label={`${displayWeek(week)}出席紀錄`}>
@@ -253,6 +268,7 @@ export function HoursPage({
     const missing = data.historical_attendance.filter(
       (row) =>
         row.date.startsWith(`${month}-`) &&
+        !holidayName(row.date) &&
         !recorded.has(row.date) &&
         Object.values(row.attendance).some(
           (status) => status === "出席" || status === "缺席"

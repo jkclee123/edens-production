@@ -1,4 +1,5 @@
 import { FIRST_RETAINED_DATE } from "@/lib/cdf/changes";
+import { attendanceProblem } from "@/lib/cdf/engine";
 import type {
   Change,
   Data,
@@ -26,6 +27,8 @@ export const statusOptions = [
   { value: "缺席", label: "缺席" },
   { value: "學生請假", label: "學生請假" },
   { value: "老師請假", label: "老師請假" },
+  { value: "假期", label: "假期" },
+  { value: "天氣", label: "天氣" },
 ];
 
 export function nextId(prefix: "S" | "T" | "C", ids: string[]) {
@@ -124,10 +127,5 @@ export function attendanceError(
   attendance: Record<string, Status>,
   hasSubstitute: boolean
 ) {
-  const values = Object.values(attendance);
-  if (!values.includes("老師請假")) return;
-  if (hasSubstitute) return "有代課老師時，請按學生實際出席情況點名。";
-  if (values.includes("出席") || values.includes("缺席")) {
-    return "同一堂課不能同時記錄老師請假與學生出席或缺席。";
-  }
+  return attendanceProblem(attendance, hasSubstitute)?.message;
 }

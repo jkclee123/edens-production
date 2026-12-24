@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { applyChange } from "../lib/cdf/changes";
-import { lessons, today } from "../lib/cdf/engine.js";
+import { attendanceProblems, lessons, today } from "../lib/cdf/engine.js";
 import type { Change, Data } from "../lib/cdf/types";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
@@ -92,6 +92,11 @@ function changedRecords(change: Change): string[] {
 
 // Validation diagnostics also power the local import tool. Give editors an
 // actionable message without exposing raw database or import errors.
+function closureChangeMessage(error: unknown) {
+  const { diagnostic, message } = attendanceProblems.closurePaid;
+  if (error instanceof Error && error.message.endsWith(diagnostic)) return message;
+}
+
 function changeMessage(error: unknown) {
   const message = error instanceof Error ? error.message : "";
   const conflict =
@@ -109,6 +114,8 @@ function changeMessage(error: unknown) {
     return "同一課堂的生效日期不能重疊。";
   if (message.includes("transfer"))
     return "請選擇同日兩堂未取消的課堂，調班後的點名必須留空。";
+  const attendanceIssue = closureChangeMessage(error);
+  if (attendanceIssue) return attendanceIssue;
   if (message.includes("teacher absence with a substitute")) {
     return "課堂已有代課老師，請移除點名中的老師請假。";
   }
@@ -274,7 +281,7 @@ export const recordAttendance = internalMutation({
         },
       },
       args.email,
-      () => attendanceMessage
+      (error) => closureChangeMessage(error) ?? attendanceMessage
     );
   },
 });

@@ -212,6 +212,8 @@ const statusColors: Record<string, string> = {
   缺席: "bg-red-950 text-red-300",
   學生請假: "bg-amber-950 text-amber-300",
   老師請假: "bg-violet-950 text-violet-200",
+  假期: "bg-sky-950 text-sky-200",
+  天氣: "bg-orange-950 text-orange-200",
 };
 
 export function StatusTag({ status }: { status: string | null }) {

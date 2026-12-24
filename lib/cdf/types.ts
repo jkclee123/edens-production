@@ -1,4 +1,5 @@
-export type Status = "出席" | "缺席" | "學生請假" | "老師請假" | null;
+export type ClosureStatus = "假期" | "天氣";
+export type Status = "出席" | "缺席" | "學生請假" | "老師請假" | ClosureStatus | null;
 
 export type Weekday = "Sun" | "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat";
 

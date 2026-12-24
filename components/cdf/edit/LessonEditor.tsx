@@ -118,10 +118,7 @@ export function LessonEditor({
       ? draft.actual_teacher
       : "";
   const problem = attendanceError(effectiveAttendance, Boolean(substitute));
-  const credited = hours({
-    cancelled: draft.cancelled,
-    attendance: effectiveAttendance,
-  });
+  const credited = hours({ ...draft, attendance: effectiveAttendance });
   const showRosterFirst = !value || originalRoster.length === 0;
   const showTransfer = canTransfer && dayLessons.length > 0;
   const teacher = teacherName(data, substitute || draft.scheduled_teacher);

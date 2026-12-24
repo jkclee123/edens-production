@@ -122,6 +122,10 @@ Sign in as the CDF owner and open Account Settings (`/settings/profile`). Find t
 
 Attendance and the timetable share the selected Monday–Sunday week. Open **出席紀錄 → 點名** to select a day and mark attendance, or open a lesson from **時間表**. Teaching hours and profile histories use the selected month.
 
+The editor and assigned teachers can mark **假期** or **天氣** for one student or the whole class. Either mark closes the entire lesson and credits zero teaching hours, even with students left unmarked. Clear any **出席** or **缺席** marks before saving a class closure.
+
+Recurring lessons skip Hong Kong festival and substitute holidays, including festivals falling on Sundays. Ordinary Sunday lessons continue. The timetable and attendance views show the holiday name. Saved lessons and marks remain visible, with zero teaching hours on those dates for both saved lessons and imported totals. The local calendar uses the [2026 gazette](https://www.info.gov.hk/gia/general/202505/16/P2025051300353.htm) and the [2027 gazette](https://www.info.gov.hk/gia/general/202605/15/P2026051400300p.htm).
+
 Deploy the Convex functions and schema before releasing the updated web app.
 
 Use a different random `CDF_SERVER_KEY` for each environment. Set the same value in the Next.js server environment and its matching Convex deployment. The Next.js route derives identity from the signed-in session. Convex checks the crew allowlist on every read and write. The server key and the separate Convex deploy key must stay private.

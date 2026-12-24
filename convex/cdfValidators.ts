@@ -8,6 +8,8 @@ const attendanceMarks = [
   v.literal("缺席"),
   v.literal("學生請假"),
   v.literal("老師請假"),
+  v.literal("假期"),
+  v.literal("天氣"),
 ] as const;
 const status = v.union(...attendanceMarks, v.null());
 

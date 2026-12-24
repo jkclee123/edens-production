@@ -3,6 +3,7 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { week as weekLessons } from "@/lib/cdf/engine";
+import { holidayName } from "@/lib/cdf/holidays";
 import type { Data } from "@/lib/cdf/types";
 import {
   actionClass,
@@ -110,6 +111,7 @@ export function SchedulePage({
       <div className="grid grid-cols-1 gap-px overflow-hidden rounded-b-xl bg-border sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-7">
         {days.map((date, index) => {
           const scheduled = lessons.filter((lesson) => lesson.date === date);
+          const holiday = holidayName(date);
           return (
             <section
               key={date}
@@ -129,6 +131,11 @@ export function SchedulePage({
                 </time>
               </h2>
               <div className="grid gap-2 p-2">
+                {holiday && (
+                  <p className="px-1 py-2 text-xs text-sky-200">
+                    {holiday} · 固定課堂停課
+                  </p>
+                )}
                 {scheduled.map((lesson) => (
                   <LessonButton
                     key={lesson.id}
@@ -147,7 +154,7 @@ export function SchedulePage({
                     }
                   />
                 ))}
-                {!scheduled.length && (
+                {!scheduled.length && !holiday && (
                   <p className="px-1 py-2 text-xs text-text-muted">
                     {firstScheduleDate && date < firstScheduleDate
                       ? "未有課表資料"

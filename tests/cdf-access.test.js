@@ -420,6 +420,43 @@ function recordAttendance(overrides = {}, from = origin) {
   );
 }
 
+test("teacher and editor closure saves reject paid marks and preserve unmarked students", async () => {
+  await setupAttendance();
+  signedIn = { user: { email: viewer } };
+  const mixed = await recordAttendance({
+    attendance: { [student.id]: "天氣", [secondStudent.id]: "出席" },
+  });
+  expect(mixed.status).toBe(400);
+  expect((await mixed.json()).error).toMatch(/假期或天氣停課/);
+  expect(
+    (await recordAttendance({
+      attendance: { [student.id]: "天氣", [secondStudent.id]: null },
+    })).status
+  ).toBe(200);
+  const teacherData = (await (await read()).json()).data;
+  const recorded = teacherData.lessons.find(({ class_id }) => class_id === "C1");
+  expect(recorded.attendance).toEqual({ [student.id]: "天氣", [secondStudent.id]: null });
+  expect(totals(teacherData, "2026-12")[0].hours).toBe(0);
+
+  signedIn = { user: { email: editor } };
+  const saveClosure = (mark) => save({
+    revision: 2,
+    change: {
+      kind: "lesson",
+      value: { ...recorded, attendance: { [student.id]: "假期", [secondStudent.id]: mark } },
+    },
+  });
+  const mixedEdit = await saveClosure("缺席");
+  expect(mixedEdit.status).toBe(400);
+  expect((await mixedEdit.json()).error).toMatch(/假期或天氣停課/);
+  expect((await saveClosure("假期")).status).toBe(200);
+  const editorData = (await (await read()).json()).data;
+  expect(editorData.lessons.find(({ id }) => id === recorded.id).attendance).toEqual({
+    [student.id]: "假期",
+    [secondStudent.id]: "假期",
+  });
+});
+
 test("assigned teachers record planned and substitute attendance using canonical lesson metadata", async () => {
   const t = await setupAttendance();
   signedIn = { user: { email: ` ${viewer.toUpperCase()} ` } };
