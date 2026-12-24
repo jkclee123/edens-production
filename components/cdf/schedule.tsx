@@ -59,9 +59,9 @@ export function SchedulePage({
   return (
     <section className="@container min-w-0" aria-label="每週課堂時間表">
       <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-4 @min-[55rem]:mb-6 @min-[55rem]:grid-cols-[auto_minmax(0,1fr)_auto] @min-[55rem]:gap-x-8">
-        <h1 className="font-display text-2xl font-bold tracking-tight @min-[55rem]:text-3xl">
+        <h2 className="font-display text-2xl font-bold tracking-tight @min-[55rem]:text-3xl">
           時間表
-        </h1>
+        </h2>
         <WeekNavigation
           week={week}
           today={today}
