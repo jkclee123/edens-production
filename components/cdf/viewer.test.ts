@@ -434,6 +434,24 @@ test("teacher history numbers records from earliest to latest and keeps totals a
   assert.doesNotMatch(history, /1 小時/);
 });
 
+test("profile lists show only active people without a roster dropdown", () => {
+  const roster = {
+    ...data,
+    teachers: [...data.teachers, { id: "T2", name: "Former Teacher", active: false }],
+    students: [
+      ...data.students,
+      { id: "S2", name: "Former Student", grade: "F.2", active: false },
+    ],
+  };
+  for (const kind of ["teachers", "students"] as const) {
+    const html = renderToStaticMarkup(
+      createElement(ProfilesPage, { ...props, data: roster, kind, canEdit: true })
+    );
+    assert.match(html, kind === "teachers" ? /Teacher One/ : /Student One.*F\.1/);
+    assert.doesNotMatch(html, /Former|停用|學生名單範圍|現有學生|全部名冊/);
+  }
+});
+
 test("profile links resolve against the viewer's scoped directory", () => {
   const teacher = renderToStaticMarkup(
     createElement(ProfilesPage, {

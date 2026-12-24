@@ -109,31 +109,6 @@ export function TeacherFilter({
   );
 }
 
-export function RosterPicker({
-  data,
-  all,
-  onChange,
-}: {
-  data: Data;
-  all: boolean;
-  onChange: (all: boolean) => void;
-}) {
-  return (
-    <FilterSelect
-      label="學生名單範圍"
-      value={all ? "all" : ""}
-      onChange={(value) => onChange(value === "all")}
-      options={[
-        {
-          value: "",
-          label: `現有學生（${data.students.filter((student) => student.active).length}）`,
-        },
-        { value: "all", label: `全部名冊（${data.students.length}）` },
-      ]}
-    />
-  );
-}
-
 export function PeriodControl({
   value,
   onChange,

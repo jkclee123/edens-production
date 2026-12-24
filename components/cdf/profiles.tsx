@@ -14,7 +14,6 @@ import {
   panelClass,
   PeriodControl,
   primaryClass,
-  RosterPicker,
   SearchField,
   StatusTag,
   toolbarClass,
@@ -43,12 +42,6 @@ function isStudent(person: Person): person is Student {
   return "grade" in person;
 }
 
-function profileDetails(person: Person) {
-  return [isStudent(person) && person.grade, !person.active && "停用"]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 export function ProfilesPage({
   data,
   kind,
@@ -72,25 +65,17 @@ export function ProfilesPage({
 }) {
   const students = kind === "students";
   const [search, setSearch] = useState("");
-  const [all, setAll] = useState(
-    () =>
-      students &&
-      data.students.some(
-        (student) => student.id === personId && !student.active
-      )
-  );
   const label = students ? "學生" : "教師";
-  const directory: Person[] = students
-    ? data.students.filter((student) => student.active || all)
-    : orderedTeachers(data);
-  const results = directory.filter((person) =>
+  const directory: Person[] = students ? data.students : orderedTeachers(data);
+  const matching = directory.filter((person) =>
     matches(person, students || canEdit ? search : "")
   );
+  // Historical links can still open an inactive profile outside the list.
+  const results = matching.filter((person) => person.active);
   const person =
     personId === undefined
       ? results[0]
-      : results.find((item) => item.id === personId);
-  const details = person ? profileDetails(person) : "";
+      : matching.find((item) => item.id === personId);
   const recurring = person
     ? data.timetable
         .filter((slot) =>
@@ -128,13 +113,12 @@ export function ProfilesPage({
                 新增{label}
               </button>
             )}
-            {students && <RosterPicker data={data} all={all} onChange={setAll} />}
           </div>
         )}
         {results.length ? (
           <ul className="flex max-h-36 flex-wrap content-start gap-1 overflow-auto p-2 md:block md:max-h-[65dvh] md:space-y-1">
             {results.map((item) => {
-              const details = profileDetails(item);
+              const grade = isStudent(item) && item.grade;
               return (
                 <li key={item.id} className="min-w-0">
                   <Link
@@ -147,7 +131,7 @@ export function ProfilesPage({
                     <span className="font-medium text-foreground">
                       {item.name}
                     </span>
-                    {details && <span className="text-xs">{details}</span>}
+                    {grade && <span className="text-xs">{grade}</span>}
                   </Link>
                 </li>
               );
@@ -170,7 +154,9 @@ export function ProfilesPage({
               <h2 className="break-words text-lg font-semibold">
                 {person.name}
               </h2>
-              {details && <p className="text-xs text-text-muted">{details}</p>}
+              {isStudent(person) && person.grade && (
+                <p className="text-xs text-text-muted">{person.grade}</p>
+              )}
             </div>
             {canEdit && (
               <button
