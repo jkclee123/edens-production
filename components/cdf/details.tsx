@@ -222,6 +222,11 @@ function DayLessons({
       <Empty>{holiday ? `${holiday}，固定課堂停課。` : "這天沒有課堂。"}</Empty>
     );
   }
+  const hasPending = (lesson: Lesson) =>
+    !lesson.cancelled &&
+    !closureStatus(lesson) &&
+    Object.values(lesson.attendance).some((mark) => mark === null);
+  records.sort((a, b) => Number(hasPending(b)) - Number(hasPending(a)));
   return records.map((lesson) => (
     <LessonDetail
       key={lesson.id}

@@ -1,5 +1,5 @@
 import { closureStatus, hours } from "@/lib/cdf/engine";
-import type { Data, Lesson } from "@/lib/cdf/types";
+import type { Data, Lesson, Student } from "@/lib/cdf/types";
 
 export const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
 export const slotDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -154,6 +154,31 @@ export type AttendanceItem = {
   historical?: boolean;
 };
 
+type AttendanceIndex = Map<string, Map<string, AttendanceItem[]>>;
+
+export function weeklyAttendanceOrder(
+  students: Student[],
+  dates: string[],
+  index: AttendanceIndex,
+  today: string,
+  selectedDate?: string
+) {
+  const hasPending = (student: Student, date: string) =>
+    index.get(student.id)?.get(date)?.some((item) => item.status === "待記錄") ??
+    false;
+  const priorityDate =
+    dates.find((date) => date === selectedDate) ??
+    dates.find((date) => date === today) ??
+    dates.find((date) => students.some((student) => hasPending(student, date)));
+  if (!priorityDate) return { priorityDate, orderedStudents: students };
+
+  const orderedStudents = [...students].sort(
+    (a, b) =>
+      Number(hasPending(b, priorityDate)) - Number(hasPending(a, priorityDate))
+  );
+  return { priorityDate, orderedStudents };
+}
+
 function attendanceTeacherId({ lesson, status }: AttendanceItem) {
   return status === "老師請假" || lesson.planned
     ? lesson.scheduled_teacher
@@ -173,7 +198,7 @@ export function attendanceIndex(
   } = {}
 ) {
   const dateSet = new Set(dates);
-  const index = new Map<string, Map<string, AttendanceItem[]>>();
+  const index: AttendanceIndex = new Map();
 
   function itemsFor(id: string, date: string) {
     if (!index.has(id)) index.set(id, new Map());
@@ -228,6 +253,11 @@ export function attendanceIndex(
         continue;
       }
       for (const item of visible) item.status ??= "待記錄";
+      if (includePending) {
+        visible.sort(
+          (a, b) => Number(b.status === "待記錄") - Number(a.status === "待記錄")
+        );
+      }
       byDay.set(date, visible);
     }
     if (!byDay.size) index.delete(id);

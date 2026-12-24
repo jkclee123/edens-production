@@ -32,6 +32,7 @@ import {
   orderedTeachers,
   scheduleStart,
   weekDates,
+  weeklyAttendanceOrder,
   type AttendanceItem,
 } from "./view-data";
 import type { DetailTarget } from "./details";
@@ -64,6 +65,7 @@ export function AttendancePage({
   onDetail: (target: DetailTarget) => void;
 }) {
   const [selectedTeacher, setTeacherId] = useState("");
+  const [selectedDate, setSelectedDate] = useState<string>();
   const teacherId = canEdit ? selectedTeacher : data.teachers[0]?.id;
   const { days, index } = useMemo(() => {
     const days = weekDates(week);
@@ -84,10 +86,13 @@ export function AttendancePage({
   const dates = days.filter((date) =>
     students.some((student) => index.get(student.id)?.has(date))
   );
-  const holidays = days.flatMap((date) => {
-    const name = holidayName(date);
-    return name ? [{ date, name }] : [];
-  });
+  const { priorityDate, orderedStudents } = weeklyAttendanceOrder(
+    students,
+    dates,
+    index,
+    today,
+    selectedDate
+  );
   const teacherNames = new Map(
     data.teachers.map((teacher) => [teacher.id, teacher.name])
   );
@@ -115,7 +120,7 @@ export function AttendancePage({
             onClick={() =>
               onDetail({
                 kind: "day",
-                date: days.includes(today) ? today : week,
+                date: priorityDate ?? (days.includes(today) ? today : week),
               })
             }
           >
@@ -123,16 +128,6 @@ export function AttendancePage({
           </button>
         )}
       </div>
-      {holidays.length > 0 && (
-        <ul className="space-y-1 border-b border-border px-4 py-2 text-xs text-sky-200">
-          {holidays.map(({ date, name }) => (
-            <li key={date}>
-              <time dateTime={date}>{displayDate(date)}</time>
-              {` · ${name} · 固定課堂停課`}
-            </li>
-          ))}
-        </ul>
-      )}
       {students.length ? (
         <>
           <ScrollTable label={`${displayWeek(week)}出席紀錄`}>
@@ -141,11 +136,15 @@ export function AttendancePage({
                 <th scope="col" className={stickyHeader}>
                   學生／年級
                 </th>
-                <DayColumns dates={dates} today={today} />
+                <DayColumns
+                  dates={dates}
+                  today={today}
+                  sort={{ date: priorityDate, onDate: setSelectedDate }}
+                />
               </tr>
             </thead>
             <tbody>
-              {students.map((student) => (
+              {orderedStudents.map((student) => (
                 <tr key={student.id}>
                   <th scope="row" className={stickyRow}>
                     <Link

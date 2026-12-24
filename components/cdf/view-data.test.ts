@@ -14,6 +14,8 @@ import {
   displaySaveError,
   monthDates,
   scheduleTeacher,
+  shiftDate,
+  weeklyAttendanceOrder,
 } from "./view-data";
 
 const date = "2030-01-07";
@@ -162,6 +164,66 @@ test("weekly teacher filtering keeps pending substitutions and removes unrelated
     }).size,
     0
   );
+});
+
+test("weekly attendance prioritizes one visible date and preserves roster order in each group", () => {
+  const nextDay = shiftDate(date, 1);
+  const roster = ["S001", "S002", "S003", "S004"].map((id) => ({
+    ...fixture.students[0],
+    id,
+    name: `Student ${id}`,
+  }));
+  const records = [
+    saved(slot, { attendance: { S001: "出席", S002: "出席", S004: null } }),
+    saved(second, { attendance: { S001: "出席", S002: null } }),
+    saved(slot, {
+      date: nextDay,
+      id: `${nextDay}:${slot.class_id}`,
+      attendance: { S001: null, S002: "出席", S003: null },
+    }),
+  ];
+  const visibleDates = [date, nextDay];
+  const data = { ...fixture, students: roster, lessons: records };
+  const index = attendanceIndex(data, visibleDates, records, {
+    includePending: true,
+  });
+  function order(today: string, selected?: string) {
+    const { priorityDate, orderedStudents } = weeklyAttendanceOrder(
+      roster,
+      visibleDates,
+      index,
+      today,
+      selected
+    );
+    return [priorityDate, ...orderedStudents.map((student) => student.id)];
+  }
+  assert.deepEqual(order(nextDay), [nextDay, "S001", "S003", "S002", "S004"]);
+  assert.deepEqual(order(dates[1]), [date, "S002", "S004", "S001", "S003"]);
+  assert.deepEqual(order(nextDay, date), [date, "S002", "S004", "S001", "S003"]);
+  assert.deepEqual(order(nextDay, dates[1]), order(nextDay));
+
+  const html = renderToStaticMarkup(
+    createElement(AttendancePage, {
+      data,
+      week: date,
+      today: dates[1],
+      canEdit: true,
+      onWeek() {},
+      onDetail() {},
+    })
+  );
+  assert.match(
+    html,
+    /aria-sort="other"[^>]*><button[^>]*1月7日待記錄學生優先" aria-pressed="true"/
+  );
+  assert.match(html, /1月8日待記錄學生優先" aria-pressed="false"/);
+  const rows = [...html.matchAll(/<tr>(.*?)<\/tr>/g)].slice(1);
+  assert.deepEqual(
+    rows.map((row) => row[1].match(/Student (S\d+)/)?.[1]),
+    ["S002", "S004", "S001", "S003"]
+  );
+  assert.ok(rows.every((row) => [...row[1].matchAll(/<td\b/g)].length === 2));
+  assert.match(rows[0][1], /1月7日、待記錄 未知教師、出席 未知教師/);
 });
 
 test("omits daily marks without creating attendance for unmarked lessons", () => {

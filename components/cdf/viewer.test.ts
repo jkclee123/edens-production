@@ -286,11 +286,11 @@ test("attendance shows records for the selected Monday to Sunday across years", 
   assert.match(html, /aria-label="首個完整課表週"/);
   assert.deepEqual(
     [...html.matchAll(/<time datetime="([^"]+)"/gi)].map((match) => match[1]),
-    ["2027-01-01", "2026-12-28", "2026-12-30", "2027-01-03"]
+    ["2026-12-28", "2026-12-30", "2027-01-03"]
   );
 });
 
-test("timetable and attendance name a festival closure while showing saved lessons", () => {
+test("the timetable and day dialog name the holiday and attendance keeps its saved cell", () => {
   const date = "2027-02-07";
   const week = "2027-02-01";
   const saved = { ...data.lessons[0], id: `${date}:C1`, date };
@@ -302,11 +302,15 @@ test("timetable and attendance name a festival closure while showing saved lesso
     }],
     lessons: [saved],
   };
-  for (const Page of [SchedulePage, AttendancePage]) {
-    const html = renderToStaticMarkup(createElement(Page, { ...props, data: holidayData, week, today: date }));
-    assert.match(html, /農曆年初二 · 固定課堂停課/);
-    assert.doesNotMatch(html, /Skipped class/);
-  }
+  const pageProps = { ...props, data: holidayData, week, today: date };
+  const schedule = renderToStaticMarkup(createElement(SchedulePage, pageProps));
+  assert.match(schedule, /農曆年初二 · 固定課堂停課/);
+  assert.doesNotMatch(schedule, /Skipped class/);
+  const attendance = renderToStaticMarkup(
+    createElement(AttendancePage, pageProps)
+  );
+  assert.doesNotMatch(attendance, /農曆年初二|固定課堂停課/);
+  assert.match(attendance, /aria-label="Student One、2月7日、出席 Teacher One"/);
   const dialog = (lessons: Data["lessons"]) => renderToStaticMarkup(
     createElement(DetailDialog, {
       data: { ...holidayData, lessons },
@@ -315,7 +319,45 @@ test("timetable and attendance name a festival closure while showing saved lesso
     })
   );
   assert.match(dialog([]), /農曆年初二，固定課堂停課。/);
-  assert.match(dialog([saved]), /Piano.*0 小時.*假期.*出席/);
+  assert.match(dialog([saved]), /Piano.*0 小時.*假期.*農曆年初二.*出席/);
+});
+
+test("the marking dialog starts with lessons that still need attendance", () => {
+  const date = props.week;
+  const entries: Partial<Data["lessons"][number]>[] = [
+    { subject: "Recorded", attendance: { S1: "出席" } },
+    { subject: "Cancelled", attendance: { S1: null }, cancelled: true },
+    { subject: "Weather", attendance: { S1: null, S2: "天氣" } },
+    { subject: "Partly recorded", attendance: { S1: "出席", S2: null } },
+    { subject: "Unrecorded", attendance: { S1: null } },
+    { subject: "Empty roster", attendance: {} },
+  ];
+  const dialog = renderToStaticMarkup(
+    createElement(DetailDialog, {
+      data: {
+        ...data,
+        lessons: entries.map((entry, i) => ({
+          ...data.lessons[0],
+          ...entry,
+          id: `${date}:C${i + 1}`,
+          start: `${10 + i}:00`,
+        })),
+      },
+      target: { kind: "day", date },
+      onClose() {},
+    })
+  );
+  assert.deepEqual(
+    [...dialog.matchAll(/<h3[^>]*>([^<]+)</g)].map((match) => match[1].trim()),
+    [
+      "Partly recorded",
+      "Unrecorded",
+      "Recorded",
+      "Cancelled",
+      "Weather",
+      "Empty roster",
+    ]
+  );
 });
 
 test("missing historical hours are flagged only on teaching days", () => {

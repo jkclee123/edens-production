@@ -1,8 +1,9 @@
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ArrowDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Data } from "@/lib/cdf/types";
 import {
   dayIndex,
+  displayDate,
   isDate,
   monday,
   shiftDate,
@@ -264,23 +265,45 @@ export function dateTone(date: string, today: string) {
 export function DayColumns({
   dates,
   today,
+  sort,
 }: {
   dates: string[];
   today: string;
+  sort?: { date?: string; onDate: (date: string) => void };
 }) {
-  return dates.map((date) => (
-    <th
-      key={date}
-      scope="col"
-      aria-current={date === today ? "date" : undefined}
-      className={`sticky top-0 z-10 min-w-11 border-r border-b border-border bg-surface px-2 py-2 text-center text-sm font-semibold ${date === today ? "text-violet-300" : ""}`}
-    >
+  return dates.map((date) => {
+    const selected = sort?.date === date;
+    const label = (
       <time dateTime={date}>
         {Number(date.slice(8))}{" "}
         <span className="text-xs font-normal text-text-muted">
           {weekdays[dayIndex(date)]}
         </span>
       </time>
-    </th>
-  ));
+    );
+    return (
+      <th
+        key={date}
+        scope="col"
+        aria-current={date === today ? "date" : undefined}
+        aria-sort={selected ? "other" : undefined}
+        className={`sticky top-0 z-10 min-w-11 border-r border-b border-border bg-surface text-center text-sm font-semibold ${sort ? "p-0" : "px-2 py-2"} ${date === today ? "text-violet-300" : ""}`}
+      >
+        {sort ? (
+          <button
+            type="button"
+            aria-label={`${displayDate(date, true)}待記錄學生優先`}
+            aria-pressed={selected}
+            className={`flex min-h-10 w-full items-center justify-center gap-1 px-2 py-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${selected ? "bg-violet-950 text-violet-200" : "hover:bg-surface-elevated"}`}
+            onClick={() => sort.onDate(date)}
+          >
+            {label}
+            {selected && <ArrowDown size={14} aria-hidden="true" />}
+          </button>
+        ) : (
+          label
+        )}
+      </th>
+    );
+  });
 }

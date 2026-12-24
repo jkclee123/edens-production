@@ -122,11 +122,11 @@ Sign in as the CDF owner and open Account Settings (`/settings/profile`). Find t
 
 Attendance and the timetable share the selected Monday–Sunday week. Open **出席紀錄 → 點名** to select a day and mark attendance, or open a lesson from **時間表**. Teaching hours and profile histories use the selected month.
 
-The weekly attendance table shows **待記錄** for lessons awaiting attendance. Empty cells mean the student has no lesson in the current view that day. Editors see all students by default and can filter by teacher. Teachers see only their own lessons, including classes they cover as substitutes.
+The weekly attendance table shows **待記錄** for lessons awaiting attendance. Select a date heading to move students with pending marks for that day to the top. Empty cells mean the student has no lesson in the current view that day. Editors see all students by default and can filter by teacher. Teachers see only their own lessons, including classes they cover as substitutes.
 
 The editor and assigned teachers can mark **假期** or **天氣** for one student or the whole class. Either mark closes the entire lesson and credits zero teaching hours, even with students left unmarked. Clear any **出席** or **缺席** marks before saving a class closure.
 
-Recurring lessons skip Hong Kong festival and substitute holidays, including festivals falling on Sundays. Ordinary Sunday lessons continue. The timetable and attendance views show the holiday name. Saved lessons and marks remain visible, with zero teaching hours on those dates for both saved lessons and imported totals. The local calendar uses the [2026 gazette](https://www.info.gov.hk/gia/general/202505/16/P2025051300353.htm) and the [2027 gazette](https://www.info.gov.hk/gia/general/202605/15/P2026051400300p.htm).
+Recurring lessons skip Hong Kong festival and substitute holidays, including festivals falling on Sundays. Ordinary Sunday lessons continue. The timetable shows the holiday name. Saved lessons and marks remain visible, with zero teaching hours on those dates for both saved lessons and imported totals. The local calendar uses the [2026 gazette](https://www.info.gov.hk/gia/general/202505/16/P2025051300353.htm) and the [2027 gazette](https://www.info.gov.hk/gia/general/202605/15/P2026051400300p.htm).
 
 Deploy the Convex functions and schema before releasing the updated web app.
 
