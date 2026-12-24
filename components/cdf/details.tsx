@@ -266,10 +266,6 @@ function LessonDetail({
     : teacherMissed
       ? scheduled
       : teacherName(data, actualTeacher(lesson));
-  const amount =
-    item && (item.historical || item.status === "待記錄")
-      ? null
-      : hours(lesson);
   const recordAttendance = attendanceOnly && !lesson.cancelled;
 
   return (
@@ -287,10 +283,10 @@ function LessonDetail({
           {substitute &&
             (lesson.isSubstitute ? "（代課）" : `（代課，原定 ${scheduled}）`)}
         </dd>
-        {!lesson.cancelled && amount !== null && (
+        {!item && !lesson.cancelled && (
           <>
             <dt className="text-text-muted">教學時數</dt>
-            <dd>{formatNumber(amount)} 小時</dd>
+            <dd>{formatNumber(hours(lesson))} 小時</dd>
           </>
         )}
       </dl>

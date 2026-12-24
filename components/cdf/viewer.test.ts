@@ -49,6 +49,8 @@ test("assigned viewers see scoped records without all-teacher controls", () => {
   const attendance = renderToStaticMarkup(createElement(AttendancePage, props));
   assert.match(attendance, /Student One/);
   assert.match(attendance, /出席/);
+  assert.match(attendance, /Teacher One/);
+  assert.doesNotMatch(attendance, /09:00|10:00/);
   assert.match(attendance, /> 點名<\/button>/);
   assert.doesNotMatch(attendance, /所有教師|全部教師|全體教師/);
 
@@ -162,6 +164,7 @@ test("assigned teachers can mark attendance from a lesson or open it from an att
     })
   );
   assert.match(detail, /（代課）/);
+  assert.match(detail, /教學時數/);
   assert.match(detail, /aria-label="Student One（F.1）的出席狀態"/);
   assert.match(detail, /<option value="出席" selected="">出席<\/option>/);
   assert.doesNotMatch(detail, /老師請假|編輯課堂|原定/);
@@ -177,6 +180,8 @@ test("assigned teachers can mark attendance from a lesson or open it from an att
     })
   );
   assert.match(cell, / 點名<\/button>/);
+  assert.match(cell, /09:00–10:00/);
+  assert.doesNotMatch(cell, /教學時數/);
   assert.doesNotMatch(cell, /<form\b/);
 
   const legacy = renderToStaticMarkup(

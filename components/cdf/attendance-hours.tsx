@@ -26,7 +26,6 @@ import {
   displayMonth,
   displayWeek,
   formatNumber,
-  lessonTime,
   matches,
   monthDates,
   orderedTeachers,
@@ -188,7 +187,6 @@ function AttendanceCell({
 }) {
   const lines = items?.map((item) => ({
     item,
-    time: lessonTime(item.lesson),
     teacher: attendanceTeacher(item, teacherName),
   }));
   return (
@@ -202,24 +200,21 @@ function AttendanceCell({
           aria-label={[
             student.name,
             displayDate(date),
-            ...lines.map(({ item, time, teacher }) =>
-              [time, item.status, teacher].filter(Boolean).join(" ")
+            ...lines.map(({ item, teacher }) =>
+              [item.status, teacher].filter(Boolean).join(" ")
             ),
           ].join("、")}
           onClick={() => onDetail({ kind: "cell", student, date, items })}
         >
-          {lines.map(({ item, time, teacher }) => (
+          {lines.map(({ item, teacher }) => (
             <span
               key={item.lesson.id}
-              className="grid gap-0.5 whitespace-nowrap"
+              className="flex flex-wrap items-center gap-1.5 whitespace-nowrap"
             >
-              <span className="font-mono text-xs text-text-muted">{time}</span>
-              <span className="flex flex-wrap items-center gap-1.5">
-                <StatusTag status={item.status} />
-                {teacher && (
-                  <span className="text-xs text-text-muted">{teacher}</span>
-                )}
-              </span>
+              <StatusTag status={item.status} />
+              {teacher && (
+                <span className="text-xs text-text-muted">{teacher}</span>
+              )}
             </span>
           ))}
         </button>

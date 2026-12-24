@@ -189,7 +189,8 @@ test("shows only the timed lesson when a current student also has a daily mark",
   assert.match(html, /aria-label="篩選教師"/);
   assert.match(html, /全部教師/);
   assert.doesNotMatch(html, /搜尋學生|Former Student/);
-  assert.match(html, /16:00–17:00 學生請假/);
+  assert.match(html, /aria-label="[^"]*學生請假/);
+  assert.doesNotMatch(html, /16:00|17:00/);
   assert.doesNotMatch(html, /全日紀錄|舊紀錄（按日）/);
   assert.equal(index(data)?.get(date)?.length, 1);
   assert.deepEqual(
