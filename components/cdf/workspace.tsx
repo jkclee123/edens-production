@@ -8,6 +8,7 @@ import {
   CalendarDays,
   Clock3,
   GraduationCap,
+  MoreHorizontal,
   UsersRound,
 } from "lucide-react";
 import {
@@ -41,6 +42,7 @@ import {
   type SnapshotResponse,
 } from "./workspace-data";
 import type { AttendanceSave } from "./attendance-form";
+import { ToolbarDisclosure } from "./controls";
 
 const sections = {
   attendance: { label: "出席紀錄", icon: CalendarCheck },
@@ -404,37 +406,18 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
       : null;
 
   return (
-    <div className="mx-auto min-w-0 max-w-[105rem] space-y-5">
-      <nav
-        aria-label="CDF 課務紀錄"
-        className="overflow-x-auto rounded-xl border border-border bg-surface p-1"
-      >
-        <ul className="flex min-w-max gap-1">
-          {Object.entries(sections).map(([key, { label, icon: Icon }]) => (
-            <li key={key}>
-              <Link
-                href={`/cdf/${key}`}
-                aria-current={key === section ? "page" : undefined}
-                className={`flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent
-                  ${key === section ? "bg-violet-950 text-violet-200" : "text-text-muted hover:bg-surface-elevated hover:text-foreground"}`}
-              >
-                <NavLinkIcon size="sm">
-                  <Icon size={16} aria-hidden="true" />
-                </NavLinkIcon>
-                {label}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <header>
-        <h1 className="font-display text-2xl font-bold tracking-tight md:text-3xl">
-          {sections[section].label}
-        </h1>
-        {context && !unassigned && (
-          <p className="mt-1 text-sm text-text-muted">{context}</p>
-        )}
-      </header>
+    <div className="@container mx-auto min-w-0 max-w-[105rem] space-y-5">
+      <CdfNavigation section={section} />
+      {(section !== "schedule" || !workspace || unassigned) && (
+        <header>
+          <h1 className="font-display text-2xl font-bold tracking-tight md:text-3xl">
+            {sections[section].label}
+          </h1>
+          {context && !unassigned && (
+            <p className="mt-1 text-sm text-text-muted">{context}</p>
+          )}
+        </header>
+      )}
       {snapshot && error && (
         <p
           role="status"
@@ -503,5 +486,68 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
         />
       )}
     </div>
+  );
+}
+
+function CdfNavigation({ section }: { section: CdfSection }) {
+  const keys = Object.keys(sections) as CdfSection[];
+  const overflow = keys.slice(3);
+  const linkClass =
+    "flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent @min-[32rem]:gap-2 @min-[32rem]:px-3 @min-[32rem]:text-sm";
+  const linkTone = (active: boolean) =>
+    active
+      ? "bg-violet-950 text-violet-200"
+      : "text-text-muted hover:bg-surface-elevated hover:text-foreground";
+
+  function navLink(key: CdfSection, onClick?: () => void) {
+    const { label, icon: Icon } = sections[key];
+    return (
+      <Link
+        href={`/cdf/${key}`}
+        aria-current={key === section ? "page" : undefined}
+        className={`${linkClass} ${linkTone(key === section)}`}
+        onClick={onClick}
+      >
+        <NavLinkIcon size="sm">
+          <Icon size={16} aria-hidden="true" />
+        </NavLinkIcon>
+        {label}
+      </Link>
+    );
+  }
+
+  return (
+    <nav
+      aria-label="CDF 課務紀錄"
+      className="rounded-xl border border-border bg-surface p-1"
+    >
+      <ul className="flex items-center gap-0.5 @min-[32rem]:gap-1">
+        {keys.map((key) => (
+          <li
+            key={key}
+            className={
+              overflow.includes(key) ? "hidden @min-[32rem]:block" : undefined
+            }
+          >
+            {navLink(key)}
+          </li>
+        ))}
+        <li className="ml-auto @min-[32rem]:hidden">
+          <ToolbarDisclosure
+            labelClass={`${linkClass} ${linkTone(overflow.includes(section))}`}
+            label={
+              <>
+                <MoreHorizontal size={19} aria-hidden="true" />
+                <span className="sr-only">更多課務頁面</span>
+              </>
+            }
+          >
+            {(close) =>
+              overflow.map((key) => <div key={key}>{navLink(key, close)}</div>)
+            }
+          </ToolbarDisclosure>
+        </li>
+      </ul>
+    </nav>
   );
 }

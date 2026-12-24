@@ -1,0 +1,69 @@
+.teacherTint {
+  --lesson-border: color-mix(
+    in srgb,
+    var(--teacher-color) 23%,
+    var(--color-border)
+  );
+  --lesson-fill: color-mix(
+    in srgb,
+    var(--teacher-color) 9%,
+    var(--color-surface)
+  );
+  --lesson-hover: color-mix(
+    in srgb,
+    var(--teacher-color) 15%,
+    var(--color-surface)
+  );
+  --avatar-fill: color-mix(
+    in srgb,
+    var(--teacher-color) 22%,
+    var(--color-surface)
+  );
+}
+
+.lesson {
+  color: var(--color-foreground);
+}
+
+.lessonTime {
+  color: var(--teacher-color);
+}
+
+.desktopLesson {
+  background: var(--lesson-fill);
+  border-color: var(--lesson-border);
+}
+
+.desktopLesson:hover,
+.mobileLesson:hover {
+  background: var(--lesson-hover);
+}
+
+.cancelled {
+  --teacher-color: #b9b9c4;
+  --lesson-fill: var(--color-surface-elevated);
+  --lesson-border: var(--color-border);
+  --lesson-hover: color-mix(
+    in srgb,
+    var(--color-text-muted) 12%,
+    var(--color-surface-elevated)
+  );
+}
+
+.cancelled strong {
+  color: var(--teacher-color);
+  text-decoration: line-through;
+}
+
+.avatar {
+  background: var(--avatar-fill);
+  color: var(--teacher-color);
+}
+
+.teacherSummary {
+  background: var(--lesson-fill);
+}
+
+.teacherSummary:hover {
+  background: var(--lesson-hover);
+}

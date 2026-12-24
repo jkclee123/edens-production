@@ -1,38 +1,31 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
-import { week as weekLessons } from "@/lib/cdf/engine";
-import { holidayName } from "@/lib/cdf/holidays";
-import type { Data } from "@/lib/cdf/types";
+import type { Data, Lesson } from "@/lib/cdf/types";
 import {
   actionClass,
-  dateTone,
-  panelClass,
-  PeriodControl,
+  fieldClass,
   primaryClass,
   TeacherFilter,
-  toolbarClass,
+  ToolbarDisclosure,
 } from "./controls";
-import { LessonButton, type DetailTarget } from "./details";
+import type { DetailTarget } from "./details";
 import type { EditTarget } from "./edit/CdfEditor";
+import { scheduleRows } from "./schedule-data";
+import { ScheduleWeek } from "./schedule-week";
 import {
   displayDate,
+  isDate,
+  monday,
   scheduleStart,
-  scheduleTeacher,
+  shiftDate,
   weekDates,
-  weekdays,
 } from "./view-data";
 
-const teacherColors = [
-  "border-l-violet-400",
-  "border-l-emerald-400",
-  "border-l-sky-400",
-  "border-l-amber-400",
-  "border-l-fuchsia-400",
-  "border-l-teal-400",
-  "border-l-rose-400",
-];
+const weekButton = `${actionClass} min-h-11 @min-[55rem]:min-h-10`;
+const menuButton =
+  "block min-h-10 w-full rounded-md px-3 text-start text-sm hover:bg-surface focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent";
 
 export function SchedulePage({
   data,
@@ -54,118 +47,201 @@ export function SchedulePage({
   const [selectedTeacher, setTeacherId] = useState("");
   const teacherId = canEdit ? selectedTeacher : "";
   const days = weekDates(week);
-  const lessons = weekLessons(data, week).filter(
-    (lesson) => !teacherId || scheduleTeacher(lesson).teacherId === teacherId
-  );
+  const rows = scheduleRows(data, week, teacherId);
   const { firstScheduleDate, firstFullWeek } = scheduleStart(data.timetable);
   const selectedDate = days.includes(today) ? today : week;
-  const teacherOrder = [
-    ...new Set([
-      ...data.timetable.map((slot) => slot.teacher),
-      ...data.teachers.map((teacher) => teacher.id),
-    ]),
-  ];
+  const emptyMessage =
+    firstScheduleDate && days[6] < firstScheduleDate
+      ? "未有課表資料"
+      : "本週沒有課堂";
+  const openLesson = (lesson: Lesson) => onDetail({ kind: "lesson", lesson });
 
   return (
-    <section className={panelClass} aria-label="每週課堂時間表">
-      <div className={`${toolbarClass} justify-between`}>
-        <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
-          <PeriodControl
-            value={week}
-            today={today}
-            firstFullWeek={firstFullWeek}
-            onChange={onWeek}
-          />
-          {canEdit && (
+    <section className="@container min-w-0" aria-label="每週課堂時間表">
+      <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-4 @min-[55rem]:mb-6 @min-[55rem]:grid-cols-[auto_minmax(0,1fr)_auto] @min-[55rem]:gap-x-8">
+        <h1 className="font-display text-2xl font-bold tracking-tight @min-[55rem]:text-3xl">
+          時間表
+        </h1>
+        <WeekNavigation
+          week={week}
+          today={today}
+          firstFullWeek={firstFullWeek}
+          onWeek={onWeek}
+        />
+        {canEdit && (
+          <div className="col-start-2 row-start-1 flex items-center justify-end gap-2 @min-[55rem]:col-start-3">
             <TeacherFilter
               teachers={data.teachers}
               value={teacherId}
               onChange={setTeacherId}
+              className="h-11 w-[6.5rem] cursor-pointer bg-surface-elevated px-2 @min-[55rem]:h-10 @min-[55rem]:w-28"
             />
-          )}
-        </div>
-        {canEdit && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className={actionClass}
-              onClick={() => onEdit({ kind: "lesson", date: selectedDate })}
+            <ToolbarDisclosure
+              labelClass={`${primaryClass} min-h-11 gap-1.5 px-2.5 @min-[55rem]:min-h-10 @min-[55rem]:gap-2 @min-[55rem]:px-3`}
+              label={
+                <>
+                  <Plus size={16} aria-hidden="true" />
+                  <span>
+                    新增<span className="hidden @min-[55rem]:inline">課堂</span>
+                  </span>
+                  <ChevronDown size={13} aria-hidden="true" />
+                </>
+              }
             >
-              <Plus size={15} aria-hidden="true" /> 新增單次課堂
-            </button>
-            <button
-              type="button"
-              className={primaryClass}
-              onClick={() => onEdit({ kind: "slot", date: selectedDate })}
-            >
-              <Plus size={15} aria-hidden="true" /> 新增固定課堂
-            </button>
+              {(close) => (
+                <>
+                  <button
+                    type="button"
+                    className={menuButton}
+                    onClick={() => {
+                      close();
+                      onEdit({ kind: "lesson", date: selectedDate });
+                    }}
+                  >
+                    新增單次課堂
+                  </button>
+                  <button
+                    type="button"
+                    className={menuButton}
+                    onClick={() => {
+                      close();
+                      onEdit({ kind: "slot", date: selectedDate });
+                    }}
+                  >
+                    新增固定課堂
+                  </button>
+                </>
+              )}
+            </ToolbarDisclosure>
           </div>
         )}
       </div>
       {firstScheduleDate && week < firstScheduleDate && (
-        <p className="border-b border-border px-4 py-2 text-xs text-text-muted">
+        <p className="mb-3 text-xs text-text-muted">
           課表由 {displayDate(firstScheduleDate, true)} 起生效
         </p>
       )}
-      <div className="grid grid-cols-1 gap-px overflow-hidden rounded-b-xl bg-border sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-7">
-        {days.map((date, index) => {
-          const scheduled = lessons.filter((lesson) => lesson.date === date);
-          const holiday = holidayName(date);
-          return (
-            <section
-              key={date}
-              aria-label={displayDate(date)}
-              className="min-w-0 bg-surface"
-            >
-              <h2
-                className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-border px-3 py-2.5 text-sm font-semibold ${dateTone(date, today)}`}
-              >
-                星期{weekdays[index]}
-                <time
-                  dateTime={date}
-                  aria-current={date === today ? "date" : undefined}
-                  className={`text-xs font-normal ${date === today ? "text-violet-300" : "text-text-muted"}`}
-                >
-                  {displayDate(date)}
-                </time>
-              </h2>
-              <div className="grid gap-2 p-2">
-                {holiday && (
-                  <p className="px-1 py-2 text-xs text-sky-200">
-                    {holiday} · 固定課堂停課
-                  </p>
-                )}
-                {scheduled.map((lesson) => (
-                  <LessonButton
-                    key={lesson.id}
-                    data={data}
-                    lesson={lesson}
-                    onClick={() => onDetail({ kind: "lesson", lesson })}
-                    color={
-                      teacherColors[
-                        Math.max(
-                          teacherOrder.indexOf(
-                            scheduleTeacher(lesson).teacherId
-                          ),
-                          0
-                        ) % teacherColors.length
-                      ]
-                    }
-                  />
-                ))}
-                {!scheduled.length && !holiday && (
-                  <p className="px-1 py-2 text-xs text-text-muted">
-                    {firstScheduleDate && date < firstScheduleDate
-                      ? "未有課表資料"
-                      : "沒有課堂"}
-                  </p>
-                )}
-              </div>
-            </section>
-          );
-        })}
-      </div>
+      <ScheduleWeek
+        days={days}
+        today={today}
+        rows={rows}
+        emptyMessage={emptyMessage}
+        onOpen={openLesson}
+      />
     </section>
+  );
+}
+
+function WeekNavigation({
+  week,
+  today,
+  firstFullWeek,
+  onWeek,
+}: {
+  week: string;
+  today: string;
+  firstFullWeek?: string;
+  onWeek: (week: string) => void;
+}) {
+  function changeWeek(date: string) {
+    if (!isDate(date)) return;
+    const start = monday(date);
+    if (isDate(start) && isDate(shiftDate(start, 6))) onWeek(start);
+  }
+
+  const end = shiftDate(week, 6);
+  const sameMonth = week.slice(0, 7) === end.slice(0, 7);
+  const rangeEnd = sameMonth
+    ? `${Number(end.slice(8))}日`
+    : displayDate(end, week.slice(0, 4) !== end.slice(0, 4));
+  const start = displayDate(week, true);
+  return (
+    <div className="col-span-2 row-start-2 flex min-w-0 items-center gap-1.5 @min-[31rem]:max-w-lg @min-[55rem]:col-span-1 @min-[55rem]:col-start-2 @min-[55rem]:row-start-1 @min-[55rem]:justify-self-start">
+      <button
+        type="button"
+        className={`${weekButton} w-10 px-0`}
+        aria-label="上一週"
+        onClick={() => changeWeek(shiftDate(week, -7))}
+      >
+        <ChevronLeft size={16} aria-hidden="true" />
+      </button>
+      <ToolbarDisclosure
+        align="start"
+        className="min-w-0 flex-1"
+        labelClass="flex min-h-11 w-full items-center justify-center gap-1 rounded-lg text-center text-[0.8125rem] leading-tight font-medium hover:bg-border focus-visible:outline-2 focus-visible:outline-accent @min-[25rem]:gap-1.5 @min-[25rem]:text-sm @min-[55rem]:min-h-10 @min-[55rem]:border @min-[55rem]:border-border @min-[55rem]:bg-surface-elevated @min-[55rem]:px-3 @min-[55rem]:text-base"
+        label={
+          <>
+            {sameMonth ? (
+              <span>{`${start.slice(0, -1)}–${rangeEnd}`}</span>
+            ) : (
+              <span className="flex flex-wrap justify-center">
+                <span className="whitespace-nowrap">{start}–</span>
+                <span className="whitespace-nowrap">{rangeEnd}</span>
+              </span>
+            )}
+            <ChevronDown
+              size={14}
+              aria-hidden="true"
+              className="shrink-0 text-text-muted"
+            />
+          </>
+        }
+      >
+        {(close) => (
+          <form
+            className="grid gap-1 p-1"
+            key={week}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const date = new FormData(event.currentTarget).get("date");
+              if (typeof date === "string") changeWeek(date);
+              close();
+            }}
+          >
+            <input
+              type="date"
+              aria-label="選擇日期"
+              className={fieldClass}
+              name="date"
+              defaultValue={week}
+              min="0001-01-01"
+              max="9999-12-31"
+              required
+            />
+            <button type="submit" className={menuButton}>
+              前往該週
+            </button>
+            {firstFullWeek && (
+              <button
+                type="button"
+                aria-label="首個完整課表週"
+                className={menuButton}
+                onClick={() => {
+                  changeWeek(firstFullWeek);
+                  close();
+                }}
+              >
+                首個完整課表週
+              </button>
+            )}
+          </form>
+        )}
+      </ToolbarDisclosure>
+      <button
+        type="button"
+        className={`${weekButton} w-10 px-0`}
+        aria-label="下一週"
+        onClick={() => changeWeek(shiftDate(week, 7))}
+      >
+        <ChevronRight size={16} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className={`${weekButton} bg-transparent px-2.5`}
+        onClick={() => changeWeek(today)}
+      >
+        本週
+      </button>
+    </div>
   );
 }

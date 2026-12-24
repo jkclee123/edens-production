@@ -1,5 +1,5 @@
 import { ArrowDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { Data } from "@/lib/cdf/types";
 import {
   dayIndex,
@@ -87,15 +87,17 @@ export function TeacherFilter({
   teachers,
   value,
   onChange,
+  className = "h-9 min-w-0 flex-1 max-sm:h-10 sm:max-w-48",
 }: {
   teachers: Data["teachers"];
   value: string;
   onChange: (value: string) => void;
+  className?: string;
 }) {
   return (
     <FilterSelect
       label="篩選教師"
-      className="h-9 min-w-0 flex-1 max-sm:h-10 sm:max-w-48"
+      className={className}
       value={value}
       onChange={onChange}
       options={[
@@ -106,6 +108,72 @@ export function TeacherFilter({
         })),
       ]}
     />
+  );
+}
+
+export function ToolbarDisclosure({
+  label,
+  labelClass,
+  className = "",
+  align = "end",
+  children,
+}: {
+  label: ReactNode;
+  labelClass: string;
+  className?: string;
+  align?: "start" | "end";
+  children: (close: () => void) => ReactNode;
+}) {
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const trigger = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    function dismiss(event: PointerEvent) {
+      const element = disclosure.current;
+      if (element?.open && !element.contains(event.target as Node)) {
+        element.open = false;
+      }
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, []);
+
+  function close() {
+    trigger.current?.focus();
+    if (disclosure.current) disclosure.current.open = false;
+  }
+
+  return (
+    <details
+      ref={disclosure}
+      className={`relative ${className}`}
+      onBlur={(event) => {
+        if (
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget)
+        ) {
+          event.currentTarget.open = false;
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && event.currentTarget.open) {
+          event.stopPropagation();
+          close();
+        }
+      }}
+    >
+      <summary
+        ref={trigger}
+        className={`${labelClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}
+      >
+        {label}
+      </summary>
+      <div
+        className={`absolute top-full z-30 mt-1.5 min-w-max rounded-lg border border-border bg-surface-elevated p-1 shadow-xl ${align === "start" ? "start-0" : "end-0"}`}
+      >
+        {children(close)}
+      </div>
+    </details>
   );
 }
 
@@ -184,6 +252,8 @@ export function PeriodControl({
 }
 
 const statusColors: Record<string, string> = {
+  已取消: "bg-rose-950 text-rose-200",
+  代課: "bg-emerald-950 text-emerald-200",
   出席: "bg-emerald-950 text-emerald-300",
   缺席: "bg-red-950 text-red-300",
   學生請假: "bg-amber-950 text-amber-300",

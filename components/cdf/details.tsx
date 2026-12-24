@@ -24,7 +24,6 @@ import {
   isDate,
   isSubstitute,
   lessonTime,
-  scheduleTeacher,
   studentName,
   teacherName,
   type AttendanceItem,
@@ -46,53 +45,6 @@ type AttendanceActions = {
   onSave: AttendanceSave;
   onLesson: (lesson: Lesson) => void;
 };
-
-export function LessonButton({
-  data,
-  lesson,
-  onClick,
-  color = "border-l-violet-400",
-}: {
-  data: Data;
-  lesson: Lesson;
-  onClick: () => void;
-  color?: string;
-}) {
-  const { teacherId, teacherAbsent } = scheduleTeacher(lesson);
-  const status = lesson.cancelled
-    ? "已取消"
-    : closureStatus(lesson) ?? (teacherAbsent ? "老師請假" : undefined);
-  const teacher = teacherName(data, teacherId);
-  const students = Object.keys(lesson.attendance)
-    .map((id) => studentName(data, id))
-    .join("、");
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`grid w-full gap-1 rounded-lg border border-l-2 border-border ${color} bg-surface-elevated/70 px-2.5 py-2 text-start transition-colors hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-accent`}
-    >
-      <time className="font-mono text-xs text-text-muted">
-        {lessonTime(lesson)}
-      </time>
-      <strong className="text-sm leading-snug break-words">
-        {lesson.subject}
-      </strong>
-      <span className="text-xs text-text-muted break-words">
-        {teacher}
-        {!teacherAbsent && isSubstitute(lesson) ? "（代課）" : ""}
-      </span>
-      {students && (
-        <span className="text-xs text-text-muted break-words">{students}</span>
-      )}
-      {status && (
-        <span>
-          <StatusTag status={status} />
-        </span>
-      )}
-    </button>
-  );
-}
 
 export function DetailDialog({
   data,
