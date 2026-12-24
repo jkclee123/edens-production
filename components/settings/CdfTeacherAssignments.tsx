@@ -17,7 +17,7 @@ async function responseError(response: Response) {
   return result?.error || "暫時未能處理 CDF 存取權限，請稍後再試。";
 }
 
-function AccountAccessRow({
+export function AccountAccessRow({
   account,
   teachers,
   busy,
@@ -37,17 +37,16 @@ function AccountAccessRow({
   const options = [
     { value: "unlinked", label: "無存取權限" },
     { value: "editor", label: "CDF 編輯者" },
-    ...teachers.map(({ id, name }) => ({
-      value: `teacher:${id}`,
-      label: `${name}（${id}）`,
-    })),
+    ...teachers
+      .filter(({ active }) => active)
+      .map(({ id, name }) => ({
+        value: `teacher:${id}`,
+        label: `${name}（${id}）`,
+      })),
   ];
-  if (!options.some(({ value }) => value === current)) {
-    options.push({
-      value: current,
-      label: `找不到教師（${account.teacherId}）`,
-    });
-  }
+  // Keep a historical link visible outside the list of available choices.
+  const unavailable = !options.some(({ value }) => value === current);
+  const linked = teachers.find(({ id }) => id === account.teacherId);
   const selection = options.some(({ value }) => value === selected)
     ? selected
     : current;
@@ -82,7 +81,15 @@ function AccountAccessRow({
             <Select
               aria-label={`${account.name}（${account.email}）的 CDF 存取權限`}
               options={options}
-              value={selection}
+              value={unavailable && selection === current ? "" : selection}
+              placeholder={unavailable ? "選擇新的存取權限" : undefined}
+              description={
+                unavailable
+                  ? linked
+                    ? `目前連結：${linked.name}（${linked.id}）`
+                    : `找不到教師（${account.teacherId}）`
+                  : undefined
+              }
               onChange={(event) => setSelected(event.target.value)}
               disabled={busy}
             />

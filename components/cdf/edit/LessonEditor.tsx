@@ -311,7 +311,7 @@ export function LessonEditor({
         </div>
         {draft.cancelled ? (
           <p className="text-sm text-amber-300">
-            本堂課已取消，無法記錄出席。
+            本堂課已取消，出席紀錄已停用。
           </p>
         ) : (
           showRosterFirst && rosterEditor
