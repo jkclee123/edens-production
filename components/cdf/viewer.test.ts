@@ -93,7 +93,10 @@ test("viewer attendance shows pending saved substitutions and planned lessons fo
   assert.match(attendance, /aria-label="Student One、10月5日、待記錄 Teacher One"/);
   assert.match(attendance, /aria-label="Student Two、10月7日、待記錄 原定 Teacher One"/);
   assert.match(attendance, /顯示 2 位學生 · 2 個日期/);
-  assert.doesNotMatch(attendance, /Student Three|10月6日|09:00|11:00/);
+  assert.doesNotMatch(
+    attendance,
+    /Student Three|Student One、10月6日|09:00|11:00/
+  );
 
   const profile = renderToStaticMarkup(createElement(ProfilesPage, {
     ...props, data: { ...weekData, lessons: [] }, kind: "students", personId: "S2",
@@ -284,10 +287,103 @@ test("attendance shows records for the selected Monday to Sunday across years", 
   assert.match(html, /aria-label="下一週"/);
   assert.match(html, />本週<\/button>/);
   assert.match(html, /aria-label="首個完整課表週"/);
+  const table = html.match(/<table.*?<\/table>/)?.[0] ?? "";
   assert.deepEqual(
-    [...html.matchAll(/<time datetime="([^"]+)"/gi)].map((match) => match[1]),
+    [...table.matchAll(/<time datetime="([^"]+)"/gi)].map((match) => match[1]),
     ["2026-12-28", "2026-12-30", "2027-01-03"]
   );
+});
+
+function dayView(html: string) {
+  return (
+    html.match(/<div class="md:hidden">(.*?)<div class="hidden md:block">/)?.[1] ?? ""
+  );
+}
+
+test("the mobile date strip selects today even without records and includes all seven dates across years", () => {
+  const week = "2026-12-28";
+  const today = "2027-01-01";
+  const html = renderToStaticMarkup(
+    createElement(AttendancePage, {
+      ...props,
+      week,
+      today,
+      data: {
+        ...data,
+        lessons: [{ ...data.lessons[0], id: `${week}:C1`, date: week }],
+      },
+    })
+  );
+  const mobile = dayView(html);
+  assert.match(html, /type="date"[^>]+md:hidden[^>]+value="2027-01-01"/);
+  assert.deepEqual(
+    [...mobile.matchAll(/<time datetime="([^"]+)"/gi)].map((match) => match[1]),
+    [
+      week,
+      "2026-12-29",
+      "2026-12-30",
+      "2026-12-31",
+      today,
+      "2027-01-02",
+      "2027-01-03",
+    ]
+  );
+  assert.match(
+    mobile,
+    /aria-label="2027年1月1日星期五" aria-current="date" aria-pressed="true"/
+  );
+  assert.equal([...mobile.matchAll(/aria-pressed="false"/g)].length, 6);
+  assert.match(mobile, /當日沒有這位教師的出席紀錄。/);
+  assert.doesNotMatch(mobile, /Student One/);
+  assert.match(html, /<table.*Student One.*<\/table>/);
+});
+
+test("a past mobile week defaults to the first pending date and shows only its students", () => {
+  const nextDay = "2026-10-06";
+  const weekData: Data = {
+    ...data,
+    students: [
+      ...data.students,
+      { id: "S2", name: "Pending Student", grade: "F.2", active: true },
+      { id: "S3", name: "Earlier Student", grade: "F.3", active: true },
+    ],
+    lessons: [
+      { ...data.lessons[0], attendance: { S3: "出席" } },
+      {
+        ...data.lessons[0],
+        id: `${nextDay}:C1`,
+        date: nextDay,
+        attendance: { S1: "出席", S2: null },
+      },
+      {
+        ...data.lessons[0],
+        id: `${nextDay}:C2`,
+        date: nextDay,
+        attendance: { S2: "學生請假" },
+      },
+    ],
+  };
+  const render = (data: Data) =>
+    dayView(
+      renderToStaticMarkup(
+        createElement(AttendancePage, { ...props, today: "2026-10-12", data })
+      )
+    );
+  const mobile = render(weekData);
+  assert.match(mobile, /aria-label="2026年10月6日星期二" aria-pressed="true"/);
+  assert.match(
+    mobile,
+    /Pending Student.*F\.2.*待記錄 Teacher One、學生請假 Teacher One.*Student One.*F\.1/
+  );
+  assert.doesNotMatch(mobile, /Earlier Student/);
+
+  const recorded = render({ ...weekData, lessons: weekData.lessons.slice(0, 1) });
+  assert.match(recorded, /aria-label="2026年10月5日星期一" aria-pressed="true"/);
+  assert.match(recorded, /Earlier Student/);
+
+  const empty = render({ ...weekData, lessons: [] });
+  assert.match(empty, /aria-label="2026年10月5日星期一" aria-pressed="true"/);
+  assert.match(empty, /當日沒有這位教師的出席紀錄。/);
 });
 
 test("the timetable and day dialog name the holiday and attendance keeps its saved cell", () => {

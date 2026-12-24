@@ -182,22 +182,39 @@ export function PeriodControl({
   onChange,
   today,
   firstFullWeek,
+  mobileDay,
 }: {
   value: string;
   onChange: (value: string) => void;
   today: string;
   firstFullWeek?: string;
+  mobileDay?: { date: string; select: (date: string) => void };
 }) {
   const weekly = value.length === 10;
   const unit = weekly ? "週" : "月";
-  function update(candidate: string) {
+  function update(candidate: string, selectDay = false) {
     if (!isDate(weekly ? candidate : `${candidate}-01`)) return;
     const start = weekly ? monday(candidate) : candidate;
     if (weekly && (!isDate(start) || !isDate(shiftDate(start, 6)))) return;
+    if (selectDay) mobileDay?.select(candidate);
     onChange(start);
   }
   function move(offset: number) {
     update(weekly ? shiftDate(value, offset * 7) : shiftMonth(value, offset));
+  }
+
+  function picker(date: string, visibility = "", selectDay = false) {
+    return (
+      <input
+        type={weekly ? "date" : "month"}
+        className={`${fieldClass} min-w-0 text-center max-sm:w-0 max-sm:flex-1 max-sm:px-1 ${visibility}`}
+        value={date}
+        min={weekly ? "0001-01-01" : "0001-01"}
+        max={weekly ? "9999-12-31" : "9999-12"}
+        aria-label={weekly ? "選擇日期" : "選擇月份"}
+        onChange={(event) => update(event.target.value, selectDay)}
+      />
+    );
   }
 
   return (
@@ -211,15 +228,8 @@ export function PeriodControl({
         >
           <ChevronLeft size={16} aria-hidden="true" />
         </button>
-        <input
-          type={weekly ? "date" : "month"}
-          className={`${fieldClass} min-w-0 text-center max-sm:w-0 max-sm:flex-1 max-sm:px-1`}
-          value={value}
-          min={weekly ? "0001-01-01" : "0001-01"}
-          max={weekly ? "9999-12-31" : "9999-12"}
-          aria-label={weekly ? "選擇日期" : "選擇月份"}
-          onChange={(event) => update(event.target.value)}
-        />
+        {picker(value, mobileDay ? "max-md:hidden" : "")}
+        {mobileDay && picker(mobileDay.date, "md:hidden", true)}
         <button
           type="button"
           className={`${actionClass} w-10 px-0`}
@@ -231,7 +241,7 @@ export function PeriodControl({
         <button
           type="button"
           className={actionClass}
-          onClick={() => update(weekly ? today : today.slice(0, 7))}
+          onClick={() => update(weekly ? today : today.slice(0, 7), weekly)}
         >
           本{unit}
         </button>

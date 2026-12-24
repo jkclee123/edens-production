@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck } from "lucide-react";
+import { CalendarCheck, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { totals, week as weekLessons } from "@/lib/cdf/engine";
@@ -23,6 +23,7 @@ import {
 import {
   attendanceIndex,
   attendanceTeacher,
+  dayIndex,
   displayDate,
   displayMonth,
   displayWeek,
@@ -32,6 +33,7 @@ import {
   orderedTeachers,
   scheduleStart,
   weekDates,
+  weekdays,
   weeklyAttendanceOrder,
   type AttendanceItem,
 } from "./view-data";
@@ -71,18 +73,20 @@ export function AttendancePage({
     const days = weekDates(week);
     return {
       days,
-      index: canEdit || teacherId
-        ? attendanceIndex(data, days, weekLessons(data, week), {
-            teacherId,
-            includePending: true,
-          })
-        : new Map<string, Map<string, AttendanceItem[]>>(),
+      index:
+        canEdit || teacherId
+          ? attendanceIndex(data, days, weekLessons(data, week), {
+              teacherId,
+              includePending: true,
+            })
+          : new Map<string, Map<string, AttendanceItem[]>>(),
     };
   }, [data, week, canEdit, teacherId]);
   const { firstFullWeek } = scheduleStart(data.timetable);
-  const students = canEdit && !teacherId
-    ? data.students
-    : data.students.filter((student) => index.has(student.id));
+  const students =
+    canEdit && !teacherId
+      ? data.students
+      : data.students.filter((student) => index.has(student.id));
   const dates = days.filter((date) =>
     students.some((student) => index.get(student.id)?.has(date))
   );
@@ -93,17 +97,32 @@ export function AttendancePage({
     today,
     selectedDate
   );
+  const todayInWeek = days.find((date) => date === today);
+  const weekRollCallDate = priorityDate ?? todayInWeek ?? week;
+  const dayDate =
+    days.find((date) => date === selectedDate) ??
+    todayInWeek ??
+    weekRollCallDate;
+  // When the day has records, it is also the weekly table's priority date.
+  const dayRows = orderedStudents.flatMap((student) => {
+    const items = index.get(student.id)?.get(dayDate);
+    return items ? [{ student, items }] : [];
+  });
   const teacherNames = new Map(
     data.teachers.map((teacher) => [teacher.id, teacher.name])
   );
+  const teacherName = (id: string | null) =>
+    id ? (teacherNames.get(id) ?? "未知教師") : "未分配";
+  const openRollCall = (date: string) => onDetail({ kind: "day", date });
 
   return (
-    <section aria-label="每週出席紀錄" className={panelClass}>
+    <section aria-label="出席紀錄" className={panelClass}>
       <div className={`${toolbarClass} max-sm:px-3`}>
         <PeriodControl
           value={week}
           today={today}
           firstFullWeek={firstFullWeek}
+          mobileDay={{ date: dayDate, select: setSelectedDate }}
           onChange={onWeek}
         />
         {canEdit && (
@@ -114,131 +133,224 @@ export function AttendancePage({
           />
         )}
         {(canEdit || data.teachers.length > 0) && (
-          <button
-            type="button"
-            className={`${primaryClass} ml-auto max-sm:min-h-10 max-sm:px-4`}
-            onClick={() =>
-              onDetail({
-                kind: "day",
-                date: priorityDate ?? (days.includes(today) ? today : week),
-              })
-            }
-          >
-            <CalendarCheck aria-hidden="true" size={16} /> 點名
-          </button>
+          <>
+            <RollCallButton
+              className="md:hidden"
+              onClick={() => openRollCall(dayDate)}
+            />
+            <RollCallButton
+              className="max-md:hidden"
+              onClick={() => openRollCall(weekRollCallDate)}
+            />
+          </>
         )}
       </div>
-      {students.length ? (
-        <>
-          <ScrollTable label={`${displayWeek(week)}出席紀錄`}>
-            <thead>
-              <tr>
-                <th scope="col" className={stickyHeader}>
-                  學生／年級
-                </th>
-                <DayColumns
-                  dates={dates}
-                  today={today}
-                  sort={{ date: priorityDate, onDate: setSelectedDate }}
+      <div className="md:hidden">
+        <div
+          role="group"
+          aria-label="選擇出席紀錄日期"
+          className="grid grid-cols-7 gap-0.5 border-b border-border px-2 py-2"
+        >
+          {days.map((date) => {
+            const weekday = weekdays[dayIndex(date)];
+            const selected = date === dayDate;
+            const isToday = date === today;
+            return (
+              <button
+                key={date}
+                type="button"
+                aria-label={`${displayDate(date, true)}星期${weekday}`}
+                aria-current={isToday ? "date" : undefined}
+                aria-pressed={selected}
+                className={`grid min-h-14 min-w-0 content-center justify-items-center rounded-md border text-sm leading-tight tabular-nums focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${selected ? "border-violet-400 bg-violet-950 text-violet-100" : "border-transparent text-foreground hover:bg-surface-elevated"}`}
+                onClick={() => setSelectedDate(date)}
+              >
+                <span className="text-xs text-text-muted">{weekday}</span>
+                <time dateTime={date} className="font-semibold">
+                  {Number(date.slice(8))}
+                </time>
+                <span
+                  aria-hidden="true"
+                  className={`text-[0.625rem] leading-tight text-violet-300 ${isToday ? "" : "invisible"}`}
+                >
+                  今天
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <h2 className="px-3 pt-3 text-sm font-semibold">
+          {displayDate(dayDate)}
+        </h2>
+        {dayRows.length ? (
+          <ul className="divide-y divide-border px-3 pb-1">
+            {dayRows.map(({ student, items }) => (
+              <li
+                key={student.id}
+                className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-2 py-2"
+              >
+                <div className="text-sm [overflow-wrap:anywhere]">
+                  <AttendanceStudent student={student} />
+                </div>
+                <AttendanceDetailsButton
+                  student={student}
+                  date={dayDate}
+                  items={items}
+                  teacherName={teacherName}
+                  onDetail={onDetail}
+                  compact
                 />
-              </tr>
-            </thead>
-            <tbody>
-              {orderedStudents.map((student) => (
-                <tr key={student.id}>
-                  <th scope="row" className={stickyRow}>
-                    <Link
-                      href={`/cdf/students/${encodeURIComponent(student.id)}`}
-                      className={rowNameClass}
-                    >
-                      {student.name}
-                    </Link>
-                    <p className="text-xs text-text-muted">{student.grade}</p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Empty>
+            {teacherId ? "當日沒有這位教師的出席紀錄。" : "當日沒有出席紀錄。"}
+          </Empty>
+        )}
+      </div>
+      <div className="hidden md:block">
+        {students.length ? (
+          <>
+            <ScrollTable label={`${displayWeek(week)}出席紀錄`}>
+              <thead>
+                <tr>
+                  <th scope="col" className={stickyHeader}>
+                    學生／年級
                   </th>
-                  {dates.map((date) => (
-                    <AttendanceCell
-                      key={date}
-                      student={student}
-                      date={date}
-                      today={today}
-                      items={index.get(student.id)?.get(date)}
-                      teacherName={(id) =>
-                        id ? (teacherNames.get(id) ?? "未知教師") : "未分配"
-                      }
-                      onDetail={onDetail}
-                    />
-                  ))}
+                  <DayColumns
+                    dates={dates}
+                    today={today}
+                    sort={{ date: priorityDate, onDate: setSelectedDate }}
+                  />
                 </tr>
-              ))}
-            </tbody>
-          </ScrollTable>
-          <p role="status" className="px-4 py-3 text-xs text-text-muted">
-            顯示 {students.length} 位學生 · {dates.length} 個日期
-          </p>
-        </>
-      ) : (
-        <Empty>
-          {teacherId
-            ? "本週沒有這位教師的出席紀錄。"
-            : canEdit
-              ? "目前沒有學生。"
-              : "本週沒有出席紀錄。"}
-        </Empty>
-      )}
+              </thead>
+              <tbody>
+                {orderedStudents.map((student) => (
+                  <tr key={student.id}>
+                    <th scope="row" className={stickyRow}>
+                      <AttendanceStudent student={student} />
+                    </th>
+                    {dates.map((date) => (
+                      <td
+                        key={date}
+                        className={`border-b border-r border-border align-top ${dateTone(date, today)}`}
+                      >
+                        <AttendanceDetailsButton
+                          student={student}
+                          date={date}
+                          items={index.get(student.id)?.get(date)}
+                          teacherName={teacherName}
+                          onDetail={onDetail}
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </ScrollTable>
+            <p role="status" className="px-4 py-3 text-xs text-text-muted">
+              顯示 {students.length} 位學生 · {dates.length} 個日期
+            </p>
+          </>
+        ) : (
+          <Empty>
+            {teacherId
+              ? "本週沒有這位教師的出席紀錄。"
+              : canEdit
+                ? "目前沒有學生。"
+                : "本週沒有出席紀錄。"}
+          </Empty>
+        )}
+      </div>
     </section>
   );
 }
 
-function AttendanceCell({
+function RollCallButton({
+  className,
+  onClick,
+}: {
+  className: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`${primaryClass} ml-auto max-sm:min-h-10 max-sm:px-4 ${className}`}
+      onClick={onClick}
+    >
+      <CalendarCheck aria-hidden="true" size={16} /> 點名
+    </button>
+  );
+}
+
+function AttendanceStudent({ student }: { student: Student }) {
+  return (
+    <>
+      <Link
+        href={`/cdf/students/${encodeURIComponent(student.id)}`}
+        className={rowNameClass}
+      >
+        {student.name}
+      </Link>
+      <p className="text-xs text-text-muted">{student.grade}</p>
+    </>
+  );
+}
+
+function AttendanceDetailsButton({
   student,
   date,
-  today,
   items,
   teacherName,
   onDetail,
+  compact = false,
 }: {
   student: Student;
   date: string;
-  today: string;
   items?: AttendanceItem[];
   teacherName: (id: string | null) => string;
   onDetail: (target: DetailTarget) => void;
+  compact?: boolean;
 }) {
-  const lines = items?.map((item) => ({
+  if (!items?.length) return null;
+  const lines = items.map((item) => ({
     item,
     teacher: attendanceTeacher(item, teacherName),
   }));
   return (
-    <td
-      className={`border-b border-r border-border align-top ${dateTone(date, today)}`}
+    <button
+      type="button"
+      className={`grid w-full gap-2 text-start hover:bg-surface-elevated focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${compact ? "relative min-h-11 content-center rounded-md py-2 pr-5 pl-1" : "min-w-36 px-2.5 py-2"}`}
+      aria-label={[
+        student.name,
+        displayDate(date),
+        ...lines.map(({ item, teacher }) =>
+          [item.status, teacher].filter(Boolean).join(" ")
+        ),
+      ].join("、")}
+      onClick={() => onDetail({ kind: "cell", student, date, items })}
     >
-      {lines && items && (
-        <button
-          type="button"
-          className="grid min-w-36 w-full gap-2 px-2.5 py-2 text-start hover:bg-surface-elevated focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
-          aria-label={[
-            student.name,
-            displayDate(date),
-            ...lines.map(({ item, teacher }) =>
-              [item.status, teacher].filter(Boolean).join(" ")
-            ),
-          ].join("、")}
-          onClick={() => onDetail({ kind: "cell", student, date, items })}
+      {lines.map(({ item, teacher }) => (
+        <span
+          key={item.lesson.id}
+          className={`flex min-w-0 flex-wrap items-center gap-1.5 ${compact ? "[overflow-wrap:anywhere]" : "whitespace-nowrap"}`}
         >
-          {lines.map(({ item, teacher }) => (
-            <span
-              key={item.lesson.id}
-              className="flex flex-wrap items-center gap-1.5 whitespace-nowrap"
-            >
-              <StatusTag status={item.status} />
-              {teacher && (
-                <span className="text-xs text-text-muted">{teacher}</span>
-              )}
-            </span>
-          ))}
-        </button>
+          <StatusTag status={item.status} />
+          {teacher && (
+            <span className="text-xs text-text-muted">{teacher}</span>
+          )}
+        </span>
+      ))}
+      {compact && (
+        <ChevronRight
+          aria-hidden="true"
+          size={16}
+          className="absolute end-0 top-1/2 -translate-y-1/2 text-text-muted"
+        />
       )}
-    </td>
+    </button>
   );
 }
 
