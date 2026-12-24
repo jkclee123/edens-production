@@ -37,9 +37,9 @@ function AccountAccessRow({
   const options = [
     { value: "unlinked", label: "無存取權限" },
     { value: "editor", label: "CDF 編輯者" },
-    ...teachers.map(({ id, name, active }) => ({
+    ...teachers.map(({ id, name }) => ({
       value: `teacher:${id}`,
-      label: `${name}（${id}）${active ? "" : "・已停用"}`,
+      label: `${name}（${id}）`,
     })),
   ];
   if (!options.some(({ value }) => value === current)) {
