@@ -163,18 +163,20 @@ export function weeklyAttendanceOrder(
   today: string,
   selectedDate?: string
 ) {
-  const hasPending = (student: Student, date: string) =>
-    index.get(student.id)?.get(date)?.some((item) => item.status === "待記錄") ??
-    false;
+  function rowPriority(student: Student, date: string) {
+    const items = index.get(student.id)?.get(date);
+    if (!items?.length) return 2;
+    return items.some((item) => item.status === "待記錄") ? 0 : 1;
+  }
   const priorityDate =
     dates.find((date) => date === selectedDate) ??
     dates.find((date) => date === today) ??
-    dates.find((date) => students.some((student) => hasPending(student, date)));
+    dates.find((date) => students.some((student) => rowPriority(student, date) === 0)) ??
+    dates[0];
   if (!priorityDate) return { priorityDate, orderedStudents: students };
 
   const orderedStudents = [...students].sort(
-    (a, b) =>
-      Number(hasPending(b, priorityDate)) - Number(hasPending(a, priorityDate))
+    (a, b) => rowPriority(a, priorityDate) - rowPriority(b, priorityDate)
   );
   return { priorityDate, orderedStudents };
 }

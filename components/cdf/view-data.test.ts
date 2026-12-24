@@ -168,7 +168,7 @@ test("weekly teacher filtering keeps pending substitutions and removes unrelated
 
 test("weekly attendance prioritizes one visible date and preserves roster order in each group", () => {
   const nextDay = shiftDate(date, 1);
-  const roster = ["S001", "S002", "S003", "S004"].map((id) => ({
+  const roster = ["S003", "S002", "S004", "S001"].map((id) => ({
     ...fixture.students[0],
     id,
     name: `Student ${id}`,
@@ -197,7 +197,7 @@ test("weekly attendance prioritizes one visible date and preserves roster order 
     );
     return [priorityDate, ...orderedStudents.map((student) => student.id)];
   }
-  assert.deepEqual(order(nextDay), [nextDay, "S001", "S003", "S002", "S004"]);
+  assert.deepEqual(order(nextDay), [nextDay, "S003", "S001", "S002", "S004"]);
   assert.deepEqual(order(dates[1]), [date, "S002", "S004", "S001", "S003"]);
   assert.deepEqual(order(nextDay, date), [date, "S002", "S004", "S001", "S003"]);
   assert.deepEqual(order(nextDay, dates[1]), order(nextDay));
@@ -224,6 +224,26 @@ test("weekly attendance prioritizes one visible date and preserves roster order 
   );
   assert.ok(rows.every((row) => [...row[1].matchAll(/<td\b/g)].length === 2));
   assert.match(rows[0][1], /1月7日、待記錄 未知教師、出席 未知教師/);
+});
+
+test("recorded attendance stays above blank cells when no marks are pending", () => {
+  const roster = ["S001", "S002", "S003", "S004", "S005"].map((id) => ({
+    ...fixture.students[0],
+    id,
+  }));
+  const records = [
+    saved(slot, { attendance: { S002: "學生請假", S005: "缺席" } }),
+    saved(second, { attendance: { S004: "假期" } }),
+  ];
+  const index = attendanceIndex(fixture, [date], records, {
+    includePending: true,
+  });
+  const result = weeklyAttendanceOrder(roster, [date], index, dates[1]);
+  assert.equal(result.priorityDate, date);
+  assert.deepEqual(
+    result.orderedStudents.map((student) => student.id),
+    ["S002", "S004", "S005", "S001", "S003"]
+  );
 });
 
 test("omits daily marks without creating attendance for unmarked lessons", () => {
