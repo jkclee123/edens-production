@@ -233,3 +233,53 @@ test("viewer attendance dialogs refresh the day and preserve a selected lesson f
     null
   );
 });
+
+test("pending weekly cells stay open with refreshed lessons scoped to the viewer", () => {
+  const pending: Lesson = {
+    ...lesson,
+    attendance: { S1: null },
+    scheduled_teacher: "T2",
+    actual_teacher: "T1",
+  };
+  const previous = {
+    ...viewer,
+    data: { ...viewer.data, lessons: [pending] },
+  };
+  const student = { ...viewer.data.students[0], name: "Updated" };
+  const changed = { ...pending, subject: "English" };
+  const foreign = {
+    ...lesson,
+    id: `${date}:C2`,
+    class_id: "C2",
+    actual_teacher: "T2",
+  };
+  const next = {
+    ...previous,
+    revision: "T1:13",
+    data: { ...previous.data, students: [student], lessons: [changed, foreign] },
+  };
+  const target = {
+    kind: "cell",
+    student: previous.data.students[0],
+    date,
+    items: [{ lesson: pending, status: "待記錄" }],
+  } satisfies Parameters<typeof resolveViewerDetail>[2];
+
+  assert.deepEqual(resolveViewerDetail(next, previous, target), {
+    ...target,
+    student,
+    items: [{ lesson: changed, status: "待記錄" }],
+  });
+  assert.equal(
+    resolveViewerDetail(next, previous, { ...target, lessonId: pending.id }),
+    null
+  );
+  assert.equal(
+    resolveViewerDetail(
+      { ...next, data: { ...next.data, lessons: [foreign] } },
+      previous,
+      target
+    ),
+    null
+  );
+});

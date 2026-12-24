@@ -64,18 +64,23 @@ export function AttendancePage({
   onDetail: (target: DetailTarget) => void;
 }) {
   const [selectedTeacher, setTeacherId] = useState("");
-  const teacherId = canEdit ? selectedTeacher : "";
+  const teacherId = canEdit ? selectedTeacher : data.teachers[0]?.id;
   const { days, index } = useMemo(() => {
     const days = weekDates(week);
     return {
       days,
-      index: attendanceIndex(data, days, weekLessons(data, week), teacherId),
+      index: canEdit || teacherId
+        ? attendanceIndex(data, days, weekLessons(data, week), {
+            teacherId,
+            includePending: true,
+          })
+        : new Map<string, Map<string, AttendanceItem[]>>(),
     };
-  }, [data, week, teacherId]);
+  }, [data, week, canEdit, teacherId]);
   const { firstFullWeek } = scheduleStart(data.timetable);
-  const students = data.students.filter(
-    (student) => student.active && index.has(student.id)
-  );
+  const students = canEdit && !teacherId
+    ? data.students
+    : data.students.filter((student) => index.has(student.id));
   const dates = days.filter((date) =>
     students.some((student) => index.get(student.id)?.has(date))
   );
@@ -99,7 +104,7 @@ export function AttendancePage({
         {canEdit && (
           <TeacherFilter
             teachers={data.teachers}
-            value={teacherId}
+            value={selectedTeacher}
             onChange={setTeacherId}
           />
         )}
@@ -128,7 +133,7 @@ export function AttendancePage({
           ))}
         </ul>
       )}
-      {dates.length ? (
+      {students.length ? (
         <>
           <ScrollTable label={`${displayWeek(week)}出席紀錄`}>
             <thead>
@@ -176,9 +181,9 @@ export function AttendancePage({
         <Empty>
           {teacherId
             ? "本週沒有這位教師的出席紀錄。"
-            : data.students.some((student) => student.active)
-              ? "本週沒有已記錄的出席資料。"
-              : "目前沒有在讀學生。"}
+            : canEdit
+              ? "目前沒有學生。"
+              : "本週沒有出席紀錄。"}
         </Empty>
       )}
     </section>

@@ -164,7 +164,13 @@ export function attendanceIndex(
   data: Data,
   dates: string[],
   lessons: Lesson[],
-  teacherId = ""
+  {
+    teacherId,
+    includePending = false,
+  }: {
+    teacherId?: string;
+    includePending?: boolean;
+  } = {}
 ) {
   const dateSet = new Set(dates);
   const index = new Map<string, Map<string, AttendanceItem[]>>();
@@ -214,7 +220,10 @@ export function attendanceIndex(
       const visible = teacherId
         ? items.filter((item) => attendanceTeacherId(item) === teacherId)
         : items;
-      if (!visible.some((item) => item.status)) {
+      if (
+        !visible.length ||
+        (!includePending && !visible.some((item) => item.status))
+      ) {
         byDay.delete(date);
         continue;
       }

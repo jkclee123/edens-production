@@ -71,7 +71,10 @@ export function resolveViewerDetail(
     ({ id }) => id === target.student.id
   );
   if (!student) return null;
-  const items = attendanceIndex(snapshot.data, [date], records)
+  const items = attendanceIndex(snapshot.data, [date], records, {
+    teacherId: teacher.id,
+    includePending: !target.lessonId,
+  })
     .get(student.id)
     ?.get(date)
     ?.filter(({ lesson }) => !target.lessonId || lesson.id === target.lessonId);

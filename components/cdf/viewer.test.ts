@@ -59,39 +59,89 @@ test("assigned viewers see scoped records without all-teacher controls", () => {
   assert.doesNotMatch(hours, /搜尋教師|全體教師/);
 });
 
-test("weekly attendance omits blank rows and distinguishes an unmarked week from an empty roster", () => {
-  const students = [
-    ...data.students,
-    { id: "S2", name: "Student Two", grade: "F.2", active: true },
-  ];
+test("viewer attendance shows pending saved substitutions and planned lessons for their teacher", () => {
+  const weekData: Data = {
+    ...data,
+    students: [
+      ...data.students,
+      { id: "S2", name: "Student Two", grade: "F.2", active: false },
+      { id: "S3", name: "Student Three", grade: "F.3", active: true },
+    ],
+    lessons: [
+      {
+        ...data.lessons[0],
+        scheduled_teacher: "T2",
+        actual_teacher: "T1",
+        attendance: { S1: null },
+      },
+      {
+        ...data.lessons[0],
+        id: "2026-10-06:C1",
+        date: "2026-10-06",
+        actual_teacher: "T2",
+        attendance: { S1: "出席", S3: "出席" },
+      },
+    ],
+    timetable: [{
+      class_id: "C2", day: "Wed", start: "11:00", end: "12:00", subject: "Planned",
+      teacher: "T1", students: ["S2"], from: props.week, until: null,
+    }],
+  };
+  const attendance = renderToStaticMarkup(
+    createElement(AttendancePage, { ...props, data: weekData })
+  );
+  assert.match(attendance, /aria-label="Student One、10月5日、待記錄 Teacher One"/);
+  assert.match(attendance, /aria-label="Student Two、10月7日、待記錄 原定 Teacher One"/);
+  assert.match(attendance, /顯示 2 位學生 · 2 個日期/);
+  assert.doesNotMatch(attendance, /Student Three|10月6日|09:00|11:00/);
+
+  const profile = renderToStaticMarkup(createElement(ProfilesPage, {
+    ...props, data: { ...weekData, lessons: [] }, kind: "students", personId: "S2",
+  }));
+  assert.match(profile, /本月尚無出席紀錄/);
+  assert.doesNotMatch(profile, /待記錄/);
+});
+
+test("unfiltered editor attendance lists all students even in an empty week", () => {
   const render = (week: string) =>
     renderToStaticMarkup(
       createElement(AttendancePage, {
         ...props,
         week,
+        canEdit: true,
         data: {
           ...data,
-          students,
-          lessons: [{ ...data.lessons[0], attendance: { S1: "出席", S2: null } }],
+          students: [
+            ...data.students,
+            { id: "S2", name: "Student Two", grade: "F.2", active: true },
+            { id: "S3", name: "Former Student", grade: "F.3", active: false },
+          ],
+          lessons: [{ ...data.lessons[0], attendance: { S1: null } }],
         },
       })
     );
 
-  const marked = render(props.week);
-  assert.match(marked, /Student One/);
-  assert.doesNotMatch(marked, /Student Two/);
-  assert.match(marked, /顯示 1 位學生 · 1 個日期/);
-  assert.match(render("2026-10-12"), /本週沒有已記錄的出席資料/);
+  const scheduled = render(props.week);
+  const empty = render("2026-10-12");
+  for (const html of [scheduled, empty]) {
+    assert.match(html, /Student One.*Student Two.*Former Student/);
+    assert.match(html, /aria-label="篩選教師"/);
+    assert.doesNotMatch(html, /aria-label="(?:Student Two|Former Student)、/);
+  }
+  assert.match(scheduled, /aria-label="Student One、10月5日、待記錄 Teacher One"/);
+  assert.match(scheduled, /顯示 3 位學生 · 1 個日期/);
+  assert.match(empty, /顯示 3 位學生 · 0 個日期/);
+  assert.doesNotMatch(empty, /待記錄/);
 });
 
-test("unassigned viewers cannot open attendance marking", () => {
+test("unassigned viewers see no attendance cells or marking controls", () => {
   const attendance = renderToStaticMarkup(
     createElement(AttendancePage, {
       ...props,
       data: { ...data, teachers: [] },
     })
   );
-  assert.doesNotMatch(attendance, /點名/);
+  assert.doesNotMatch(attendance, /點名|Student One|<td\b/);
 });
 
 test("assigned teachers can mark their saved and planned lessons from the selected date", () => {
@@ -236,7 +286,7 @@ test("attendance shows records for the selected Monday to Sunday across years", 
   assert.match(html, /aria-label="首個完整課表週"/);
   assert.deepEqual(
     [...html.matchAll(/<time datetime="([^"]+)"/gi)].map((match) => match[1]),
-    ["2027-01-01", "2026-12-28", "2027-01-03"]
+    ["2027-01-01", "2026-12-28", "2026-12-30", "2027-01-03"]
   );
 });
 
