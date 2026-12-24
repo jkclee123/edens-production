@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { useQuery, useMutation } from "convex/react";
+import { CdfPushSettings } from "@/components/settings/CdfPushSettings";
 import { CdfTeacherAssignments } from "@/components/settings/CdfTeacherAssignments";
 import { api } from "@/convex/_generated/api";
 import { Loading } from "@/components/Loading";
@@ -173,7 +174,12 @@ export default function ProfilePage() {
           </div>
         </div>
       </div>
-      {session?.isCdfOwner && <CdfTeacherAssignments />}
+      {session?.isCdfOwner && (
+        <>
+          <CdfPushSettings />
+          <CdfTeacherAssignments />
+        </>
+      )}
     </div>
   );
 }

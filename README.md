@@ -128,6 +128,16 @@ The editor and assigned teachers can mark **假期** or **天氣** for one stude
 
 Recurring lessons skip Hong Kong festival and substitute holidays, including festivals falling on Sundays. Ordinary Sunday lessons continue. The timetable shows the holiday name. Saved lessons and marks remain visible, with zero teaching hours on those dates for both saved lessons and imported totals. The local calendar uses the [2026 gazette](https://www.info.gov.hk/gia/general/202505/16/P2025051300353.htm) and the [2027 gazette](https://www.info.gov.hk/gia/general/202605/15/P2026051400300p.htm).
 
+### Attendance reminders
+
+Only the CDF owner on the crew allowlist can enable **CDF 點名提醒** in Account Settings (`/settings/profile`). Enable it on each device, allow notifications and select **發送測試通知**. On iPhone or iPad, use iOS or iPadOS 18.4 or later and open the app from the Home Screen. The browser must support Declarative Web Push through `window.pushManager`. Notifications bypass the offline service worker.
+
+Convex checks for incomplete lessons at 19:30 on weekdays and 15:30 on weekends in Hong Kong. The alert shows the number of lessons and opens the original date's roll call. No names appear on the lock screen. Signing out disables reminders on that device.
+
+Set `CDF_APP_ORIGIN` to the installed app's HTTPS origin in Convex. Generate one VAPID key pair per environment with `web-push` and store it as `WEB_PUSH_PUBLIC_KEY` and `WEB_PUSH_PRIVATE_KEY` in Convex. Set `WEB_PUSH_SUBJECT` to an HTTPS contact URL or a `mailto:` address. Keep the private key out of client configuration. Changing the key pair requires devices to subscribe again.
+
+### Deployment and data import
+
 Deploy the Convex functions and schema before releasing the updated web app.
 
 Use a different random `CDF_SERVER_KEY` for each environment. Set the same value in the Next.js server environment and its matching Convex deployment. The Next.js route derives identity from the signed-in session. Convex checks the crew allowlist on every read and write. The server key and the separate Convex deploy key must stay private.

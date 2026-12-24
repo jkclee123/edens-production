@@ -18,7 +18,13 @@ export default auth((req) => {
       return NextResponse.json({ error: "請重新登入。" }, { status: 401 });
     }
     const loginUrl = new URL("/login", req.url);
-    loginUrl.searchParams.set("callbackUrl", pathname);
+    // Keep the roll-call date if a notification opens an expired session.
+    const date = req.nextUrl.searchParams.get("date");
+    const callbackUrl =
+      pathname === "/cdf/attendance" && date && /^\d{4}-\d{2}-\d{2}$/.test(date)
+        ? `${pathname}?date=${date}`
+        : pathname;
+    loginUrl.searchParams.set("callbackUrl", callbackUrl);
     return NextResponse.redirect(loginUrl);
   }
 

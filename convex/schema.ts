@@ -26,6 +26,12 @@ export default defineSchema({
   })
     .index("by_teacherId", ["teacherId"])
     .index("by_normalizedEmail", ["normalizedEmail"]),
+  cdfPushSubscriptions: defineTable({
+    email: v.string(),
+    endpoint: v.string(),
+    keys: v.object({ auth: v.string(), p256dh: v.string() }),
+    lastReminderDate: v.optional(v.string()),
+  }).index("by_email_endpoint", ["email", "endpoint"]),
   cdfTimetable: defineTable({ ...cdfRow, value: slot })
     .index("by_position", ["position"])
     .index("by_day_position", ["value.day", "position"])

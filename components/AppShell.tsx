@@ -8,6 +8,7 @@ import { signOut, useSession } from "next-auth/react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Nav } from "./Nav";
+import { signOutWithCdfPushCleanup } from "@/lib/cdf/push-settings";
 import { useUserEmail } from "@/lib/hooks/useUserEmail";
 import { LoadingPage } from "./Loading";
 import logo from "@/app/crew.png";
@@ -200,7 +201,10 @@ export function AppShell({ children }: AppShellProps) {
                   role="menuitem"
                   onClick={() => {
                     setIsUserMenuOpen(false);
-                    signOut({ callbackUrl: "/login" });
+                    const endSession = () => signOut({ callbackUrl: "/login" });
+                    void (session.isCdfOwner
+                      ? signOutWithCdfPushCleanup(endSession)
+                      : endSession());
                   }}
                   className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-error hover:bg-surface transition-colors focus:outline-none focus-visible:bg-surface focus-visible:ring-1 focus-visible:ring-accent"
                 >

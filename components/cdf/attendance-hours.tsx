@@ -58,6 +58,7 @@ export function AttendancePage({
   onWeek,
   onDetail,
   canEdit,
+  linkedAttendanceDate,
 }: {
   data: Data;
   week: string;
@@ -65,9 +66,10 @@ export function AttendancePage({
   onWeek: (week: string) => void;
   canEdit: boolean;
   onDetail: (target: DetailTarget) => void;
+  linkedAttendanceDate?: string;
 }) {
   const [selectedTeacher, setTeacherId] = useState("");
-  const [selectedDate, setSelectedDate] = useState<string>();
+  const [selectedDate, setSelectedDate] = useState(linkedAttendanceDate);
   const teacherId = canEdit ? selectedTeacher : data.teachers[0]?.id;
   const { days, index } = useMemo(() => {
     const days = weekDates(week);

@@ -8,6 +8,7 @@ import { AttendancePage } from "./attendance-hours";
 import { ProfilesPage } from "./profiles";
 import {
   attendanceIndex,
+  attendanceLinkDate,
   attendanceTeacher,
   creditedLessons,
   displayLessonNotes,
@@ -17,6 +18,24 @@ import {
   shiftDate,
   weeklyAttendanceOrder,
 } from "./view-data";
+
+test("attendance links require one calendar date in a representable week", () => {
+  assert.equal(attendanceLinkDate(["2026-12-27"]), "2026-12-27");
+  assert.equal(attendanceLinkDate(["2028-02-29"]), "2028-02-29");
+  for (const dates of [
+    [],
+    [""],
+    ["2026-12-27", "2026-12-27"],
+    ["2026-2-01"],
+    ["2026-02-29"],
+    ["2026-13-01"],
+    ["2026-12-27T00:00:00+08:00"],
+    ["0000-12-27"],
+    ["9999-12-31"],
+  ]) {
+    assert.equal(attendanceLinkDate(dates), undefined);
+  }
+});
 
 const date = "2030-01-07";
 const slot: Slot = {

@@ -1,6 +1,7 @@
 import { CdfWorkspace } from "@/components/cdf/workspace";
+import { Loading } from "@/components/Loading";
 import { DailyVerseDivider } from "@/components/ui/DailyVerseDivider";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 export default function CdfLayout({ children }: { children: ReactNode }) {
   return (
@@ -9,7 +10,9 @@ export default function CdfLayout({ children }: { children: ReactNode }) {
         CDF
       </h1>
       <DailyVerseDivider />
-      <CdfWorkspace>{children}</CdfWorkspace>
+      <Suspense fallback={<Loading size="lg" message="載入課務紀錄..." />}>
+        <CdfWorkspace>{children}</CdfWorkspace>
+      </Suspense>
     </div>
   );
 }

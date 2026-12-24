@@ -1,7 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSelectedLayoutSegment } from "next/navigation";
+import {
+  usePathname,
+  useSearchParams,
+  useSelectedLayoutSegment,
+} from "next/navigation";
 import { useSession } from "next-auth/react";
 import {
   CalendarCheck,
@@ -26,6 +30,7 @@ import { lessons, today as hongKongToday } from "@/lib/cdf/engine";
 import type { Change, Data } from "@/lib/cdf/types";
 import { normalizeEmail } from "@/lib/normalizeEmail";
 import {
+  attendanceLinkDate,
   displayMonth,
   displaySaveError,
   displayWeek,
@@ -59,6 +64,7 @@ type Workspace = {
   today: string;
   month: string;
   week: string;
+  linkedAttendanceDate?: string;
   onMonth: (month: string) => void;
   onWeek: (week: string) => void;
   onEdit: (target: EditTarget) => void;
@@ -99,6 +105,11 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
       ? (segment as CdfSection)
       : "attendance";
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const linkedAttendanceDate =
+    segment === "attendance"
+      ? attendanceLinkDate(searchParams.getAll("date"))
+      : undefined;
   const [today, setToday] = useState("");
   const [periodMonth, setMonth] = useState("");
   const [periodWeek, setWeek] = useState("");
@@ -112,7 +123,7 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
   const read = useRef<AbortController | null>(null);
   const pendingSave = useRef(false);
   const attendanceWrite = useRef<AbortController | null>(null);
-  const lastPath = useRef(pathname);
+  const lastLocation = useRef({ pathname, linkedAttendanceDate, opened: false });
   const opener = useRef<HTMLElement | null>(null);
 
   const applySnapshot = useCallback((value: Snapshot | null) => {
@@ -243,26 +254,45 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
     if (detail && !detailTarget) dismissModal();
   }, [detail, detailTarget, dismissModal]);
 
+  const rememberOpener = useCallback(() => {
+    if (!modal.current)
+      opener.current = document.activeElement as HTMLElement | null;
+  }, []);
+
+  const openDetail = useCallback(
+    (target: DetailTarget, value: Snapshot) => {
+      if (!current.current) return;
+      rememberOpener();
+      modal.current = "detail";
+      setDetail({ target, snapshot: value });
+      void refresh();
+    },
+    [rememberOpener, refresh]
+  );
+
   useEffect(() => {
-    if (lastPath.current !== pathname) {
-      lastPath.current = pathname;
+    const previous = lastLocation.current;
+    if (
+      previous.pathname !== pathname ||
+      previous.linkedAttendanceDate !== linkedAttendanceDate
+    ) {
+      lastLocation.current = { pathname, linkedAttendanceDate, opened: false };
       setMessage("");
       if (modal.current && !pendingSave.current) closeModal();
     }
-  }, [pathname, closeModal]);
+    if (
+      !linkedAttendanceDate ||
+      !snapshot?.canEdit ||
+      lastLocation.current.opened ||
+      pendingSave.current
+    ) {
+      return;
+    }
 
-  function rememberOpener() {
-    if (!modal.current)
-      opener.current = document.activeElement as HTMLElement | null;
-  }
-
-  function openDetail(target: DetailTarget, value: Snapshot) {
-    if (!current.current) return;
-    rememberOpener();
-    modal.current = "detail";
-    setDetail({ target, snapshot: value });
-    void refresh();
-  }
+    lastLocation.current.opened = true;
+    setWeek(monday(linkedAttendanceDate));
+    openDetail({ kind: "day", date: linkedAttendanceDate }, snapshot);
+  }, [pathname, linkedAttendanceDate, snapshot, closeModal, openDetail]);
 
   function openEditor(target: EditTarget, value: Snapshot) {
     if (!current.current?.canEdit || pendingSave.current) return;
@@ -396,6 +426,9 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
           today,
           month,
           week,
+          linkedAttendanceDate: snapshot.canEdit
+            ? linkedAttendanceDate
+            : undefined,
           onMonth: setMonth,
           onWeek: setWeek,
           onEdit: (target: EditTarget) => openEditor(target, snapshot),
@@ -455,6 +488,7 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
       )}
       {snapshot && detail && detailTarget && (
         <DetailDialog
+          key={detailTarget.kind === "day" ? detailTarget.date : undefined}
           data={snapshot.canEdit ? detail.snapshot.data : snapshot.data}
           target={detailTarget}
           onClose={closeModal}

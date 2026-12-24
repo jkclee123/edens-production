@@ -13,7 +13,9 @@ export function CdfPage({
   personId?: string;
 }) {
   const workspace = useCdfWorkspace();
-  if (section === "attendance") return <AttendancePage {...workspace} />;
+  if (section === "attendance") {
+    return <AttendancePage key={workspace.linkedAttendanceDate} {...workspace} />;
+  }
   if (section === "schedule") return <SchedulePage {...workspace} />;
   if (section === "hours") return <HoursPage {...workspace} />;
   return (

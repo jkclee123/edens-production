@@ -1,4 +1,5 @@
 import { auth } from "@/auth";
+import { CDF_OWNER_EMAIL } from "@/lib/cdf/editor";
 import { normalizeEmail } from "@/lib/normalizeEmail";
 
 const responseHeaders = { "Cache-Control": "private, no-store" };
@@ -29,7 +30,20 @@ async function handle(request: Request) {
       return failure(415, "請求格式錯誤。");
     }
     const input = await request.json().catch(() => null);
-    if (input?.operation === "recordAttendance") {
+    if (
+      input?.operation === "pushSettings" ||
+      input?.operation === "pushSubscribe" ||
+      input?.operation === "pushUnsubscribe" ||
+      input?.operation === "pushTest"
+    ) {
+      if (identity.email !== CDF_OWNER_EMAIL)
+        return failure(403, "沒有權限設定點名提醒。");
+      const { operation, endpoint, subscription } = input;
+      payload =
+        operation === "pushSubscribe"
+          ? { ...identity, operation, subscription }
+          : { ...identity, operation, endpoint };
+    } else if (input?.operation === "recordAttendance") {
       payload = {
         ...identity,
         operation: "recordAttendance",

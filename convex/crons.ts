@@ -10,4 +10,16 @@ crons.daily(
   internal.todos.sendReminders
 );
 
+// Hong Kong is UTC+8. The weekday is the same locally and in UTC for both reminders.
+crons.cron(
+  "send weekday CDF reminders",
+  "30 11 * * 1-5",
+  internal.cdfPushDelivery.sendReminders
+);
+crons.cron(
+  "send weekend CDF reminders",
+  "30 7 * * 0,6",
+  internal.cdfPushDelivery.sendReminders
+);
+
 export default crons;

@@ -76,6 +76,39 @@ function save(overrides = {}, from = origin) {
 }
 const read = (query = "") => GET(new Request(origin + "/api/cdf" + query));
 
+test("push operations only forward owner requests from this origin", async () => {
+  process.env.CDF_SERVER_KEY = key;
+  process.env.NEXT_PUBLIC_CONVEX_URL = "https://example.convex.cloud";
+  const forwarded = [];
+  globalThis.fetch = async (url, options) => {
+    expect(url).toBe("https://example.convex.site/cdf");
+    expect(options.headers.Authorization).toBe(`Bearer ${key}`);
+    forwarded.push(JSON.parse(options.body));
+    return Response.json({ ok: true });
+  };
+  const endpoint = "https://web.push.apple.com/example";
+  const subscription = { endpoint, keys: { auth: "auth", p256dh: "key" } };
+  for (const input of [
+    { operation: "pushSettings" },
+    { operation: "pushSubscribe", subscription },
+    { operation: "pushUnsubscribe", endpoint },
+    { operation: "pushTest", endpoint },
+  ]) {
+    const request = { ...input, revision: undefined, email: editor };
+    signedIn = undefined;
+    expect((await save(request)).status).toBe(401);
+    signedIn = { user: { email: viewer } };
+    expect((await save(request)).status).toBe(403);
+    signedIn = { user: { email: editor.toUpperCase() } };
+    expect((await save(request, "https://elsewhere.org")).status).toBe(403);
+    expect(forwarded).toHaveLength(0);
+    const result = await save({ ...request, email: viewer });
+    expect(result.status).toBe(200);
+    expect(result.headers.get("cache-control")).toContain("no-store");
+    expect(forwarded.pop()).toEqual({ ...input, email: editor });
+  }
+});
+
 test("the settings API uses the session for assignments and enforces same-origin writes", async () => {
   const t = await setup({ ...data, teachers: [edit.value] });
   const userId = await t.run((ctx) =>

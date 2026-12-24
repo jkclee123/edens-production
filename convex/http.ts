@@ -6,6 +6,10 @@ import { parseAttendance } from "./cdfValidators";
 
 const http = httpRouter();
 
+function invalidPushRequest() {
+  return Response.json({ error: "推播訂閱資料無效。" }, { status: 400 });
+}
+
 // Credentials stay in the server-to-server header, never in query arguments.
 http.route({
   path: "/cdf",
@@ -28,6 +32,8 @@ http.route({
         date,
         lessonId,
         attendance,
+        endpoint,
+        subscription,
       } = await request.json();
       if (operation === "read") {
         const result = await ctx.runQuery(internal.cdf.read, {
@@ -85,6 +91,62 @@ http.route({
           }
         );
         return Response.json(result);
+      }
+      if (operation === "pushSettings") {
+        if (
+          typeof email !== "string" ||
+          (endpoint !== undefined && typeof endpoint !== "string")
+        ) {
+          return invalidPushRequest();
+        }
+        const result = await ctx.runQuery(internal.cdfPush.settings, {
+          email,
+          endpoint,
+        });
+        return Response.json(result, {
+          headers: { "Cache-Control": "no-store" },
+        });
+      }
+      if (operation === "pushSubscribe") {
+        if (
+          typeof email !== "string" ||
+          typeof subscription?.endpoint !== "string" ||
+          typeof subscription.keys?.auth !== "string" ||
+          typeof subscription.keys?.p256dh !== "string"
+        ) {
+          return invalidPushRequest();
+        }
+        const { auth, p256dh } = subscription.keys;
+        await ctx.runMutation(internal.cdfPush.subscribe, {
+          email,
+          subscription: {
+            endpoint: subscription.endpoint,
+            keys: { auth, p256dh },
+          },
+        });
+        return Response.json({ ok: true });
+      }
+      if (operation === "pushUnsubscribe" || operation === "pushTest") {
+        if (typeof email !== "string" || typeof endpoint !== "string") {
+          return invalidPushRequest();
+        }
+        if (operation === "pushUnsubscribe") {
+          await ctx.runMutation(internal.cdfPush.unsubscribe, {
+            email,
+            endpoint,
+          });
+        } else if (
+          !(await ctx.runAction(internal.cdfPushDelivery.sendTest, {
+            email,
+            endpoint,
+          }))
+        ) {
+          return Response.json(
+            { error: "未能發送測試通知。" },
+            { status: 502 }
+          );
+        }
+        return Response.json({ ok: true });
       }
       return new Response(null, { status: 400 });
     } catch (err) {

@@ -53,8 +53,10 @@ test("teacher filters omit inactive teachers while retaining their past records"
       ],
     },
   };
-  for (const page of [AttendancePage, SchedulePage]) {
-    const html = renderToStaticMarkup(createElement(page, editor));
+  for (const html of [
+    renderToStaticMarkup(createElement(AttendancePage, editor)),
+    renderToStaticMarkup(createElement(SchedulePage, editor)),
+  ]) {
     const filter =
       html.match(/<select[^>]*aria-label="篩選教師".*?<\/select>/)?.[0] ?? "";
     assert.match(filter, /全部教師.*Teacher Two/);
@@ -321,6 +323,25 @@ function dayView(html: string) {
     html.match(/<div class="md:hidden">(.*?)<div class="hidden md:block">/)?.[1] ?? ""
   );
 }
+
+test("the linked attendance day stays selected after midnight", () => {
+  const date = "2026-12-27";
+  const week = "2026-12-21";
+  const html = renderToStaticMarkup(createElement(AttendancePage, {
+    ...props,
+    canEdit: true,
+    today: "2026-12-28",
+    week,
+    linkedAttendanceDate: date,
+    data: {
+      ...data,
+      lessons: [{ ...data.lessons[0], id: `${date}:C1`, date }],
+    },
+  }));
+  assert.match(html, /2026年12月21日 至 12月27日出席紀錄/);
+  assert.match(dayView(html), /aria-label="2026年12月27日星期日" aria-pressed="true"/);
+  assert.match(dayView(html), /aria-label="Student One、12月27日、出席 Teacher One"/);
+});
 
 test("the mobile date strip selects today even without records and includes all seven dates across years", () => {
   const week = "2026-12-28";

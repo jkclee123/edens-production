@@ -36,6 +36,20 @@ export function weekDates(week: string) {
   return Array.from({ length: 7 }, (_, offset) => shiftDate(week, offset));
 }
 
+export function attendanceLinkDate(dates: readonly string[]) {
+  if (dates.length !== 1 || !isDate(dates[0])) return;
+  const date = dates[0];
+  if (date.startsWith("0000-")) return;
+  const start = monday(date);
+  if (
+    isDate(start) &&
+    !start.startsWith("0000-") &&
+    isDate(shiftDate(start, 6))
+  ) {
+    return date;
+  }
+}
+
 export function scheduleStart(timetable: Data["timetable"]) {
   const firstScheduleDate = timetable.map((slot) => slot.from).sort()[0];
   if (!firstScheduleDate) return {};
