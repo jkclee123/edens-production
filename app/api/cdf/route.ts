@@ -40,21 +40,23 @@ async function handle(request: Request) {
       };
     } else if (!Number.isSafeInteger(input?.revision)) {
       return failure(400, "課務資料格式錯誤。");
-    } else if (input.operation === "assignTeacher") {
+    } else if (input.operation === "updateAccountAccess") {
+      const { kind, teacherId } = input.access ?? {};
       if (
-        typeof input.teacherId !== "string" ||
-        !input.teacherId ||
-        (input.userId !== null &&
-          (typeof input.userId !== "string" || !input.userId))
+        typeof input.userId !== "string" ||
+        !input.userId ||
+        (kind !== "unlinked" &&
+          kind !== "editor" &&
+          (kind !== "teacher" || typeof teacherId !== "string" || !teacherId))
       ) {
-        return failure(400, "教師連結資料格式錯誤。");
+        return failure(400, "CDF 帳戶權限資料格式錯誤。");
       }
       payload = {
         ...identity,
-        operation: "assignTeacher",
+        operation: "updateAccountAccess",
         revision: input.revision,
-        teacherId: input.teacherId,
         userId: input.userId,
+        access: kind === "teacher" ? { kind, teacherId } : { kind },
       };
     } else {
       if (!input?.change?.kind) return failure(400, "課務資料格式錯誤。");

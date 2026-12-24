@@ -73,7 +73,7 @@ This will:
 
 ### 5. Seed initial data
 
-Use the Convex dashboard or the internal crew management functions to add approved crew. The designated CDF editor in `lib/cdf/editor.ts` can view and edit all CDF records. Other crew members need a teacher assignment to view their own records.
+Use the Convex dashboard or the internal crew management functions to add approved crew. The CDF owner configured in `lib/cdf/editor.ts` manages each account’s CDF access in Account Settings.
 
 ```bash
 bunx convex run crewEmails:add '{"email":"crew@example.org"}'
@@ -114,9 +114,11 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## CDF administration
 
-Sign in as the CDF editor and open Account Settings (`/settings/profile`) to link a teacher to an Eden’s Production account. The account must be on the crew allowlist and have signed in at least once. Each account can be linked to one teacher and each teacher to one account. Unlinking removes CDF access on the next refresh.
+Sign in as the CDF owner and open Account Settings (`/settings/profile`). Find the Eden account by name or email, choose a teacher, editor access, or no access from its dropdown, and save. Accounts appear after their first sign-in while on the crew allowlist. Each choice replaces the previous one. To move a teacher to another account, first unlink that teacher from the current account.
 
-Assigned teachers can view their own timetable, teacher profile, students, attendance, and teaching hours. They can record or correct attendance for their own classes. When a substitute teaches a lesson, the substitute takes attendance. Only the editor can change the class list, teacher assignment, schedule, or other lesson details. Unassigned users see no CDF records.
+- **Teacher** gives the account access to one teacher’s timetable, profile, students, attendance, and teaching hours. The teacher can record or correct attendance for their own classes. When a substitute teaches a lesson, the substitute takes attendance.
+- **Editor** allows the account to view and edit all CDF records. Only the owner can change account access.
+- **No access** removes the teacher link or editor rights. The account sees no CDF records on its next refresh.
 
 Attendance and the timetable share the selected Monday–Sunday week. Open **出席紀錄 → 點名** to select a day and mark attendance, or open a lesson from **時間表**. Teaching hours and profile histories use the selected month.
 

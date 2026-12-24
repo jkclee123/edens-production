@@ -88,34 +88,91 @@ test("the settings API uses the session for assignments and enforces same-origin
     })
   );
   const list = () => read(`?operation=assignments&email=${editor}`);
-  const link = (from = origin) =>
+  const update = (access, revision = 1, from = origin) =>
     save(
       {
-        operation: "assignTeacher",
+        operation: "updateAccountAccess",
         email: editor,
-        teacherId: edit.value.id,
+        access,
         userId,
+        revision,
         change: undefined,
       },
       from
     );
+  const link = { kind: "teacher", teacherId: edit.value.id };
   signedIn = { user: { email: viewer } };
   expect((await list()).status).toBe(403);
-  expect((await link()).status).toBe(403);
+  expect((await update(link)).status).toBe(403);
   const before = await (await read()).json();
   expect(before.data.teachers).toEqual([]);
 
   signedIn = { user: { email: editor } };
   expect((await (await list()).json()).users[0].id).toBe(userId);
-  expect((await link("https://other.example.org")).status).toBe(403);
-  expect(await (await link()).json()).toEqual({ revision: 2 });
-  expect((await (await list()).json()).teachers[0].assignedEmail).toBe(viewer);
+  expect((await update(link, 1, "https://other.example.org")).status).toBe(403);
+  expect((await update({ kind: "teacher" })).status).toBe(400);
+  expect((await update({ kind: "owner" })).status).toBe(400);
+  expect(await (await update(link)).json()).toEqual({ revision: 2 });
+  expect((await (await list()).json()).users[0].teacherId).toBe(edit.value.id);
 
   signedIn = { user: { email: viewer } };
   const updated = await read(
     `?canEdit=false&revision=${encodeURIComponent(before.revision)}`
   );
   expect((await updated.json()).data.teachers).toEqual([edit.value]);
+});
+
+test("granted editors can edit all CDF records and lose that access when switched back to a teacher", async () => {
+  const teacher = { id: "T002", name: "Other teacher", active: true };
+  const t = await setup({ ...data, teachers: [edit.value, teacher] });
+  const userId = await t.run((ctx) =>
+    ctx.db.insert("users", {
+      name: "Viewer",
+      email: viewer,
+      normalizedEmail: viewer,
+      createdAt: 1,
+      lastSeenAt: 1,
+    })
+  );
+  const update = (revision, access) =>
+    save({ operation: "updateAccountAccess", userId, revision, access });
+  signedIn = { user: { email: editor } };
+  expect((await update(1, { kind: "editor" })).status).toBe(200);
+
+  signedIn = { user: { email: viewer } };
+  expect(
+    await (await read("?revision=viewer::1&canEdit=false&delta=1")).json()
+  ).toEqual({
+    data: { ...data, teachers: [edit.value, teacher] },
+    revision: 2,
+    canEdit: true,
+  });
+  expect((await read("?operation=assignments")).status).toBe(403);
+  expect((await update(2, { kind: "unlinked" })).status).toBe(403);
+  const updateTeacher = {
+    kind: "teacher",
+    value: { ...teacher, name: "Renamed" },
+  };
+  expect((await save({ revision: 2, change: updateTeacher })).status).toBe(200);
+  expect((await (await read()).json()).data.teachers).toEqual([
+    edit.value,
+    updateTeacher.value,
+  ]);
+
+  signedIn = { user: { email: editor } };
+  const teacherAccess = { kind: "teacher", teacherId: edit.value.id };
+  expect((await update(2, teacherAccess)).status).toBe(409);
+  expect(await (await update(3, teacherAccess)).json()).toEqual({ revision: 4 });
+
+  signedIn = { user: { email: viewer } };
+  expect(await (await read("?revision=3&canEdit=true&delta=1")).json()).toEqual(
+    {
+      data: { ...data, teachers: [edit.value] },
+      revision: "viewer:T001:4",
+      canEdit: false,
+    }
+  );
+  expect((await save({ revision: 4, change: updateTeacher })).status).toBe(403);
 });
 
 test("the web API blocks unfiltered viewer snapshots from an older backend", async () => {
@@ -522,17 +579,6 @@ test("teacher attendance enforces current assignments, exact rosters, and a same
     (await save({ change: { kind: "lesson", value: substitutedLesson } }))
       .status
   ).toBe(403);
-  expect(
-    (
-      await save({
-        operation: "assignTeacher",
-        teacherId: edit.value.id,
-        userId: null,
-      })
-    ).status
-  ).toBe(403);
-  expect((await (await read()).json()).revision).toBe("viewer:T001:1");
-
   const userId = await t.run((ctx) =>
     ctx.db.insert("users", {
       email: viewer,
@@ -542,13 +588,24 @@ test("teacher attendance enforces current assignments, exact rosters, and a same
       lastSeenAt: 1,
     })
   );
+  expect(
+    (
+      await save({
+        operation: "updateAccountAccess",
+        userId,
+        access: { kind: "unlinked" },
+      })
+    ).status
+  ).toBe(403);
+  expect((await (await read()).json()).revision).toBe("viewer:T001:1");
+
   signedIn = { user: { email: editor } };
   expect(
     (
       await save({
-        operation: "assignTeacher",
-        teacherId: edit.value.id,
-        userId: null,
+        operation: "updateAccountAccess",
+        userId,
+        access: { kind: "unlinked" },
       })
     ).status
   ).toBe(200);
@@ -558,8 +615,8 @@ test("teacher attendance enforces current assignments, exact rosters, and a same
   expect(
     (
       await save({
-        operation: "assignTeacher",
-        teacherId: attendanceTeacher.id,
+        operation: "updateAccountAccess",
+        access: { kind: "teacher", teacherId: attendanceTeacher.id },
         userId,
         revision: 2,
       })

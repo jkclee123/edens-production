@@ -1,6 +1,6 @@
 "use client";
 
-import type { FunctionReturnType } from "convex/server";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { useEffect, useState } from "react";
 import { Button, Select } from "@/components/ui";
 import type { internal } from "@/convex/_generated/api";
@@ -8,81 +8,93 @@ import type { internal } from "@/convex/_generated/api";
 type Assignments = FunctionReturnType<typeof internal.cdfAssignments.list>;
 type Teacher = Assignments["teachers"][number];
 type Account = Assignments["users"][number];
+type Access = FunctionArgs<
+  typeof internal.cdfAssignments.updateAccountAccess
+>["access"];
 
 async function responseError(response: Response) {
   const result = await response.json().catch(() => null);
-  return result?.error || "暫時未能處理教師連結，請稍後再試。";
+  return result?.error || "暫時未能處理 CDF 存取權限，請稍後再試。";
 }
 
-function AssignmentRow({
-  teacher,
-  users,
-  current,
+function AccountAccessRow({
+  account,
+  teachers,
   busy,
   onSave,
 }: {
-  teacher: Teacher;
-  users: Account[];
-  current: Account | undefined;
+  account: Account;
+  teachers: Teacher[];
   busy: boolean;
-  onSave: (userId: string | null) => void;
+  onSave: (access: Access) => void;
 }) {
-  const [selected, setSelected] = useState<string>(current?.id ?? "");
-  const selection = users.find(({ id }) => id === selected)?.id ?? "";
+  const current = account.canEdit
+    ? "editor"
+    : account.teacherId
+      ? `teacher:${account.teacherId}`
+      : "unlinked";
+  const [selected, setSelected] = useState(current);
+  const options = [
+    { value: "unlinked", label: "無存取權限" },
+    { value: "editor", label: "CDF 編輯者" },
+    ...teachers.map(({ id, name, active }) => ({
+      value: `teacher:${id}`,
+      label: `${name}（${id}）${active ? "" : "・已停用"}`,
+    })),
+  ];
+  if (!options.some(({ value }) => value === current)) {
+    options.push({
+      value: current,
+      label: `找不到教師（${account.teacherId}）`,
+    });
+  }
+  const selection = options.some(({ value }) => value === selected)
+    ? selected
+    : current;
+  const canSave = !busy && selection !== current && !account.isOwner;
   return (
     <li className="py-4">
       <form
         className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] sm:items-center"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!busy && selection && selection !== current?.id)
-            onSave(selection);
+          if (!canSave) return;
+          const access: Access =
+            selection === "editor" || selection === "unlinked"
+              ? { kind: selection }
+              : {
+                  kind: "teacher",
+                  teacherId: selection.slice("teacher:".length),
+                };
+          onSave(access);
         }}
       >
         <div className="min-w-0">
-          <h3 className="font-medium text-foreground">
-            {teacher.name}{" "}
-            <span className="text-xs text-text-muted">{teacher.id}</span>
+          <h3 className="break-words font-medium text-foreground">
+            {account.name}
           </h3>
-          <p className="break-words text-sm text-text-muted">
-            {current
-              ? `${current.name}（${current.email}）`
-              : (teacher.assignedEmail ?? "尚未連結")}
-          </p>
+          <p className="break-words text-sm text-text-muted">{account.email}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <div className="min-w-44 flex-1">
+        {account.isOwner ? (
+          <p className="text-sm text-text-muted">CDF 管理者</p>
+        ) : (
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
             <Select
-              aria-label={`${teacher.name}（${teacher.id}）的 Eden 帳戶`}
-              placeholder="選擇 Eden 帳戶"
-              options={users.map(({ id, name, email }) => ({
-                value: id,
-                label: `${name}（${email}）`,
-              }))}
+              aria-label={`${account.name}（${account.email}）的 CDF 存取權限`}
+              options={options}
               value={selection}
               onChange={(event) => setSelected(event.target.value)}
-              disabled={busy || users.length === 0}
-            />
-          </div>
-          <Button
-            type="submit"
-            aria-label={`儲存 ${teacher.name}（${teacher.id}）的連結`}
-            disabled={busy || !selection || selection === current?.id}
-          >
-            儲存
-          </Button>
-          {teacher.assignedEmail && (
-            <Button
-              type="button"
-              variant="secondary"
-              aria-label={`解除 ${teacher.name}（${teacher.id}）的連結`}
               disabled={busy}
-              onClick={() => onSave(null)}
+            />
+            <Button
+              type="submit"
+              aria-label={`儲存 ${account.name}（${account.email}）的 CDF 存取權限`}
+              disabled={!canSave}
             >
-              解除連結
+              儲存
             </Button>
-          )}
-        </div>
+          </div>
+        )}
       </form>
     </li>
   );
@@ -111,7 +123,7 @@ export function CdfTeacherAssignments() {
         setAssignments(await response.json());
       } catch {
         if (!controller.signal.aborted) {
-          setError("無法載入教師連結，請稍後再試。");
+          setError("無法載入 CDF 存取權限，請稍後再試。");
         }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
@@ -127,7 +139,7 @@ export function CdfTeacherAssignments() {
     setRefresh((value) => value + 1);
   }
 
-  async function save(teacher: Teacher, userId: string | null) {
+  async function save(account: Account, access: Access) {
     if (!assignments || busy) return;
     setBusy(true);
     setError("");
@@ -137,15 +149,15 @@ export function CdfTeacherAssignments() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          operation: "assignTeacher",
+          operation: "updateAccountAccess",
           revision: assignments.revision,
-          teacherId: teacher.id,
-          userId,
+          userId: account.id,
+          access,
         }),
       });
       if (!response.ok) {
         if (response.status === 409) {
-          setError("教師連結已變更，請查看最新資料後再儲存。");
+          setError("課務紀錄已變更，請查看最新資料後再儲存。");
           reload();
           return;
         }
@@ -155,39 +167,44 @@ export function CdfTeacherAssignments() {
         return;
       }
       const { revision } = await response.json();
-      const assignedEmail =
-        assignments.users.find(({ id }) => id === userId)?.normalizedEmail ??
-        null;
       setAssignments({
         ...assignments,
         revision,
-        teachers: assignments.teachers.map((entry) =>
-          entry.id === teacher.id ? { ...entry, assignedEmail } : entry
+        users: assignments.users.map((entry) =>
+          entry.id === account.id
+            ? {
+                ...entry,
+                canEdit: access.kind === "editor",
+                teacherId: access.kind === "teacher" ? access.teacherId : null,
+              }
+            : entry
         ),
       });
-      setNotice(
-        userId
-          ? `已儲存 ${teacher.name} 的教師連結。`
-          : `已解除 ${teacher.name} 的教師連結。`
-      );
+      setNotice(`已儲存 ${account.name} 的 CDF 存取權限。`);
     } catch {
-      setError("無法儲存教師連結，請稍後再試。");
+      setError("無法儲存 CDF 存取權限，請稍後再試。");
     } finally {
       setBusy(false);
     }
   }
 
-  const usedEmails = new Set(
-    assignments?.teachers.map(({ assignedEmail }) => assignedEmail)
+  const usedTeachers = new Set(
+    assignments?.users.map(({ teacherId }) => teacherId)
   );
   return (
     <section
       className="rounded-lg border border-border bg-surface-elevated p-6"
-      aria-label="CDF 教師連結"
+      aria-labelledby="cdf-account-access"
     >
-      <h2 className="text-lg font-semibold text-foreground">CDF 教師連結</h2>
+      <h2
+        id="cdf-account-access"
+        className="text-lg font-semibold text-foreground"
+      >
+        CDF 存取權限
+      </h2>
       <p className="mb-2 text-sm text-text-muted">
-        將一個 Eden 帳戶連結至一位教師，讓該帳戶可查看該教師的課務紀錄。
+        選擇教師後，帳戶可查看該教師的課務紀錄及點名。CDF
+        編輯者可查看及編輯所有課務紀錄。
       </p>
       {error && (
         <p role="alert" className="my-3 text-sm text-error">
@@ -201,7 +218,7 @@ export function CdfTeacherAssignments() {
       )}
       {loading && (
         <p role="status" className="text-sm text-text-muted">
-          正在載入教師連結…
+          正在載入 CDF 存取權限…
         </p>
       )}
       {!loading && !assignments && (
@@ -216,26 +233,20 @@ export function CdfTeacherAssignments() {
           重新載入
         </Button>
       )}
-      {assignments?.teachers.length === 0 && (
-        <p className="text-sm text-text-muted">尚未有 CDF 教師紀錄。</p>
+      {assignments?.users.length === 0 && (
+        <p className="text-sm text-text-muted">尚未有 Eden 帳戶。</p>
       )}
-      {assignments && assignments.teachers.length > 0 && (
+      {assignments && assignments.users.length > 0 && (
         <ul className="divide-y divide-border">
-          {assignments.teachers.map((teacher) => (
-            <AssignmentRow
-              key={`${teacher.id}:${teacher.assignedEmail ?? ""}`}
-              teacher={teacher}
-              users={assignments.users.filter(
-                ({ normalizedEmail }) =>
-                  normalizedEmail === teacher.assignedEmail ||
-                  !usedEmails.has(normalizedEmail)
-              )}
-              current={assignments.users.find(
-                ({ normalizedEmail }) =>
-                  normalizedEmail === teacher.assignedEmail
+          {assignments.users.map((account) => (
+            <AccountAccessRow
+              key={`${account.id}:${account.canEdit}:${account.teacherId ?? ""}`}
+              account={account}
+              teachers={assignments.teachers.filter(
+                ({ id }) => id === account.teacherId || !usedTeachers.has(id)
               )}
               busy={busy}
-              onSave={(userId) => void save(teacher, userId)}
+              onSave={(access) => void save(account, access)}
             />
           ))}
         </ul>

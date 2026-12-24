@@ -1,13 +1,13 @@
 import { ConvexError, v } from "convex/values";
+import { CDF_OWNER_EMAIL } from "../lib/cdf/editor";
 import { today } from "../lib/cdf/engine.js";
-import { normalizeEmail } from "./_auth";
 import { internalMutation, internalQuery } from "./_generated/server";
-import { requireCdfAccess } from "./cdfAuth";
+import { getCdfCrew, requireCdfOwner } from "./cdfAuth";
 
 export const list = internalQuery({
   args: { email: v.string() },
   handler: async (ctx, { email }) => {
-    await requireCdfAccess(ctx, { email }, true);
+    await requireCdfOwner(ctx, email);
     const [state, crew, users, teachers, assignments] = await Promise.all([
       ctx.db.query("cdfState").unique(),
       ctx.db.query("crewEmails").collect(),
@@ -15,31 +15,39 @@ export const list = internalQuery({
       ctx.db.query("cdfTeachers").withIndex("by_position").collect(),
       ctx.db.query("cdfTeacherAssignments").collect(),
     ]);
-    const crewEmails = new Set(
-      crew.map(({ normalizedEmail }) => normalizedEmail)
+    const crewByEmail = new Map(
+      crew.map((member) => [member.normalizedEmail, member])
     );
-    const assignedEmails = new Map(
+    const teacherByEmail = new Map(
       assignments.map(({ teacherId, normalizedEmail }) => [
-        teacherId,
         normalizedEmail,
+        teacherId,
       ])
     );
 
     return {
       revision: state?.revision ?? 0,
-      users: users
-        .filter(({ normalizedEmail }) => crewEmails.has(normalizedEmail))
-        .map(({ _id, name, email, normalizedEmail }) => ({
-          id: _id,
-          name,
-          email,
-          normalizedEmail,
-        })),
+      users: users.flatMap(({ _id, name, email, normalizedEmail }) => {
+        const member = crewByEmail.get(normalizedEmail);
+        if (!member) return [];
+        const isOwner = normalizedEmail === CDF_OWNER_EMAIL;
+        return [
+          {
+            id: _id,
+            name,
+            email,
+            isOwner,
+            canEdit: isOwner || member.cdfEditor === true,
+            teacherId: isOwner
+              ? null
+              : (teacherByEmail.get(normalizedEmail) ?? null),
+          },
+        ];
+      }),
       teachers: teachers.map(({ value: { id, name, active } }) => ({
         id,
         name,
         active,
-        assignedEmail: assignedEmails.get(id) ?? null,
       })),
     };
   },
@@ -49,15 +57,19 @@ function invalidAssignment(message: string) {
   return new ConvexError({ code: "CDF_INVALID_ASSIGNMENT", message });
 }
 
-export const assign = internalMutation({
+export const updateAccountAccess = internalMutation({
   args: {
     email: v.string(),
     revision: v.number(),
-    teacherId: v.string(),
-    userId: v.union(v.string(), v.null()),
+    userId: v.string(),
+    access: v.union(
+      v.object({ kind: v.literal("unlinked") }),
+      v.object({ kind: v.literal("teacher"), teacherId: v.string() }),
+      v.object({ kind: v.literal("editor") })
+    ),
   },
-  handler: async (ctx, { email, revision, teacherId, userId }) => {
-    await requireCdfAccess(ctx, { email }, true);
+  handler: async (ctx, { email, revision, userId, access }) => {
+    const actor = await requireCdfOwner(ctx, email);
     const state = await ctx.db.query("cdfState").unique();
     if (!state) {
       throw new ConvexError({
@@ -72,64 +84,94 @@ export const assign = internalMutation({
       });
     }
 
-    const [teacher, current] = await Promise.all([
-      ctx.db
-        .query("cdfTeachers")
-        .withIndex("by_person_id", (q) => q.eq("value.id", teacherId))
-        .unique(),
+    const id = ctx.db.normalizeId("users", userId);
+    const user = id && (await ctx.db.get("users", id));
+    if (!user) throw invalidAssignment("找不到所選的 Eden 帳戶。");
+
+    const { normalizedEmail } = user;
+    if (normalizedEmail === CDF_OWNER_EMAIL) {
+      throw invalidAssignment("無法變更 CDF 管理者的權限。");
+    }
+    const [member, current] = await Promise.all([
+      getCdfCrew(ctx, normalizedEmail),
       ctx.db
         .query("cdfTeacherAssignments")
-        .withIndex("by_teacherId", (q) => q.eq("teacherId", teacherId))
+        .withIndex("by_normalizedEmail", (q) =>
+          q.eq("normalizedEmail", normalizedEmail)
+        )
         .unique(),
     ]);
-    if (!teacher) throw invalidAssignment("找不到所選的 CDF 教師。");
+    if (!member) throw invalidAssignment("所選的 Eden 帳戶已不在成員名單內。");
 
-    if (userId === null) {
-      if (!current) return { revision };
-      await ctx.db.delete("cdfTeacherAssignments", current._id);
-    } else {
-      const id = ctx.db.normalizeId("users", userId);
-      const user = id && (await ctx.db.get("users", id));
-      if (!user) throw invalidAssignment("找不到所選的 Eden 帳戶。");
-      const { normalizedEmail } = user;
-      const [crew, assigned] = await Promise.all([
+    const teacherId = access.kind === "teacher" ? access.teacherId : null;
+    const canEdit = access.kind === "editor";
+    const previousTeacherId = current?.teacherId ?? null;
+    const teacherChanged = previousTeacherId !== teacherId;
+    const editorChanged = (member.cdfEditor === true) !== canEdit;
+    if (teacherId !== null) {
+      const [teacher, assigned] = await Promise.all([
         ctx.db
-          .query("crewEmails")
-          .withIndex("by_normalizedEmail", (q) =>
-            q.eq("normalizedEmail", normalizedEmail)
-          )
-          .first(),
+          .query("cdfTeachers")
+          .withIndex("by_person_id", (q) => q.eq("value.id", teacherId))
+          .unique(),
         ctx.db
           .query("cdfTeacherAssignments")
-          .withIndex("by_normalizedEmail", (q) =>
-            q.eq("normalizedEmail", normalizedEmail)
-          )
+          .withIndex("by_teacherId", (q) => q.eq("teacherId", teacherId))
           .unique(),
       ]);
-      if (!crew) throw invalidAssignment("所選的 Eden 帳戶已不在成員名單內。");
-      if (assigned?.teacherId === teacherId) return { revision };
-      if (assigned) throw invalidAssignment("此 Eden 帳戶已連結至另一位教師。");
+      if (!teacher) throw invalidAssignment("找不到所選的 CDF 教師。");
+      if (assigned && assigned.normalizedEmail !== normalizedEmail) {
+        const otherEmail = assigned.normalizedEmail;
+        if (otherEmail !== CDF_OWNER_EMAIL) {
+          const [otherMember, otherUser] = await Promise.all([
+            getCdfCrew(ctx, otherEmail),
+            ctx.db
+              .query("users")
+              .withIndex("by_normalizedEmail", (q) =>
+                q.eq("normalizedEmail", otherEmail)
+              )
+              .first(),
+          ]);
+          if (otherMember && otherUser) {
+            throw invalidAssignment("此教師已連結至另一個 Eden 帳戶。");
+          }
+        }
+        await ctx.db.delete("cdfTeacherAssignments", assigned._id);
+      }
+    }
+    if (!teacherChanged && !editorChanged) return { revision };
 
-      if (current) {
-        await ctx.db.patch("cdfTeacherAssignments", current._id, {
-          normalizedEmail,
-        });
-      } else {
+    if (teacherChanged) {
+      if (current && teacherId === null) {
+        await ctx.db.delete("cdfTeacherAssignments", current._id);
+      } else if (current && teacherId !== null) {
+        await ctx.db.patch("cdfTeacherAssignments", current._id, { teacherId });
+      } else if (teacherId !== null) {
         await ctx.db.insert("cdfTeacherAssignments", {
           teacherId,
           normalizedEmail,
         });
       }
     }
+    if (editorChanged) {
+      await ctx.db.patch("crewEmails", member._id, {
+        cdfEditor: canEdit ? true : undefined,
+      });
+    }
 
     const nextRevision = revision + 1;
     await ctx.db.patch("cdfState", state._id, { revision: nextRevision });
+    const targets: string[] = [];
+    if (teacherChanged && previousTeacherId !== null)
+      targets.push(previousTeacherId);
+    if (teacherChanged && teacherId !== null) targets.push(teacherId);
+    if (editorChanged) targets.push(normalizedEmail);
     const at = Date.now();
     await ctx.db.insert("cdfAudit", {
       revision: nextRevision,
-      actor: normalizeEmail(email),
-      kind: "teacherAssignment",
-      targets: [teacherId],
+      actor,
+      kind: editorChanged ? "accountAccess" : "teacherAssignment",
+      targets,
       at,
       date: today(new Date(at)),
     });

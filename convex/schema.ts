@@ -58,6 +58,7 @@ export default defineSchema({
     email: v.string(), // original email
     normalizedEmail: v.string(), // lowercased + trimmed
     createdAt: v.number(),
+    cdfEditor: v.optional(v.boolean()),
   }).index("by_normalizedEmail", ["normalizedEmail"]),
 
   // User profiles (only created after successful allowlist check)

@@ -173,7 +173,7 @@ export default function ProfilePage() {
           </div>
         </div>
       </div>
-      {session?.isCdfEditor && <CdfTeacherAssignments />}
+      {session?.isCdfOwner && <CdfTeacherAssignments />}
     </div>
   );
 }

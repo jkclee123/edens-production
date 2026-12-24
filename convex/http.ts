@@ -23,8 +23,8 @@ http.route({
         previouslyEditable,
         acceptDelta,
         change,
-        teacherId,
         userId,
+        access,
         date,
         lessonId,
         attendance,
@@ -74,13 +74,16 @@ http.route({
           headers: { "Cache-Control": "no-store" },
         });
       }
-      if (operation === "assignTeacher") {
-        const result = await ctx.runMutation(internal.cdfAssignments.assign, {
-          email,
-          revision,
-          teacherId,
-          userId,
-        });
+      if (operation === "updateAccountAccess") {
+        const result = await ctx.runMutation(
+          internal.cdfAssignments.updateAccountAccess,
+          {
+            email,
+            revision,
+            userId,
+            access,
+          }
+        );
         return Response.json(result);
       }
       return new Response(null, { status: 400 });
