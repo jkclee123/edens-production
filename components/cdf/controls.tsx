@@ -102,10 +102,9 @@ export function TeacherFilter({
       onChange={onChange}
       options={[
         { value: "", label: "全部教師" },
-        ...teachers.map(({ id, name, active }) => ({
-          value: id,
-          label: active ? name : `${name}（停用）`,
-        })),
+        ...teachers
+          .filter((teacher) => teacher.active)
+          .map(({ id, name }) => ({ value: id, label: name })),
       ]}
     />
   );

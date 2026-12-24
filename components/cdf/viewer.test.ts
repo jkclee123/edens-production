@@ -41,6 +41,28 @@ const props = {
   onEdit() {},
 };
 
+test("teacher filters omit inactive teachers while retaining their past records", () => {
+  const editor = {
+    ...props,
+    canEdit: true,
+    data: {
+      ...data,
+      teachers: [
+        { ...data.teachers[0], active: false },
+        { id: "T2", name: "Teacher Two", active: true },
+      ],
+    },
+  };
+  for (const page of [AttendancePage, SchedulePage]) {
+    const html = renderToStaticMarkup(createElement(page, editor));
+    const filter =
+      html.match(/<select[^>]*aria-label="篩選教師".*?<\/select>/)?.[0] ?? "";
+    assert.match(filter, /全部教師.*Teacher Two/);
+    assert.doesNotMatch(filter, /Teacher One|停用/);
+    assert.match(html, /Teacher One/);
+  }
+});
+
 test("assigned viewers see scoped records without all-teacher controls", () => {
   const schedule = renderToStaticMarkup(createElement(SchedulePage, props));
   assert.match(schedule, /Piano/);
