@@ -169,29 +169,52 @@ export type AttendanceItem = {
 };
 
 type AttendanceIndex = Map<string, Map<string, AttendanceItem[]>>;
+const teacherNameOrder = new Intl.Collator("zh-Hant-HK", { numeric: true });
 
 export function weeklyAttendanceOrder(
   students: Student[],
   dates: string[],
   index: AttendanceIndex,
   today: string,
+  name: (id: string | null) => string,
   selectedDate?: string
 ) {
-  function rowPriority(student: Student, date: string) {
-    const items = index.get(student.id)?.get(date);
+  function rowPriority(items: AttendanceItem[] | undefined) {
     if (!items?.length) return 2;
     return items.some((item) => item.status === "待記錄") ? 0 : 1;
   }
+  const explicitDate = dates.find((date) => date === selectedDate);
   const priorityDate =
-    dates.find((date) => date === selectedDate) ??
+    explicitDate ??
     dates.find((date) => date === today) ??
-    dates.find((date) => students.some((student) => rowPriority(student, date) === 0)) ??
+    dates.find((date) =>
+      students.some(
+        (student) => rowPriority(index.get(student.id)?.get(date)) === 0
+      )
+    ) ??
     dates[0];
   if (!priorityDate) return { priorityDate, orderedStudents: students };
 
-  const orderedStudents = [...students].sort(
-    (a, b) => rowPriority(a, priorityDate) - rowPriority(b, priorityDate)
-  );
+  const orderedStudents = students
+    .map((student) => {
+      const items = index.get(student.id)?.get(priorityDate);
+      return {
+        student,
+        priority: rowPriority(items),
+        teacher:
+          explicitDate && items?.length
+            ? name(attendanceTeacherId(items[0]))
+            : null,
+      };
+    })
+    .sort((a, b) => {
+      const byTeacher =
+        a.teacher !== null && b.teacher !== null
+          ? teacherNameOrder.compare(a.teacher, b.teacher)
+          : 0;
+      return byTeacher || a.priority - b.priority;
+    })
+    .map(({ student }) => student);
   return { priorityDate, orderedStudents };
 }
 

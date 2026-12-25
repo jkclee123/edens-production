@@ -323,10 +323,11 @@ export function DayColumns({
 }: {
   dates: string[];
   today: string;
-  sort?: { date?: string; onDate: (date: string) => void };
+  sort?: { date?: string; selectedDate?: string; onDate: (date: string) => void };
 }) {
   return dates.map((date) => {
     const selected = sort?.date === date;
+    const teacherSorted = sort?.selectedDate === date;
     const label = (
       <time dateTime={date}>
         {Number(date.slice(8))}{" "}
@@ -346,8 +347,13 @@ export function DayColumns({
         {sort ? (
           <button
             type="button"
-            aria-label={`${displayDate(date, true)}待記錄學生優先`}
-            aria-pressed={selected}
+            aria-label={`${displayDate(date, true)}按教師姓名 A–Z 排序，每位教師的待記錄學生優先`}
+            aria-pressed={teacherSorted}
+            aria-description={
+              selected && !teacherSorted
+                ? "目前按這天排序，待記錄學生優先"
+                : undefined
+            }
             className={`flex min-h-10 w-full items-center justify-center gap-1 px-2 py-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${selected ? "bg-violet-950 text-violet-200" : "hover:bg-surface-elevated"}`}
             onClick={() => sort.onDate(date)}
           >

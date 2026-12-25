@@ -122,7 +122,7 @@ Sign in as the CDF owner and open Account Settings (`/settings/profile`). Find t
 
 Attendance and the timetable share the selected Monday–Sunday week. Open **出席紀錄 → 點名** to select a day and mark attendance, or open a lesson from **時間表**. Teaching hours and profile histories use the selected month.
 
-Select a date heading in the weekly attendance table to show students with **待記錄** first, followed by students with recorded marks, then students without a lesson that day. Editors see all students by default and can filter by teacher. Teachers see only their own lessons, including classes they cover as substitutes.
+Select a date heading in the weekly attendance table to group students by teacher name A–Z, with **待記錄** first within each group. If a student has multiple lessons that day, the first lesson shown determines their group. Students without a lesson that day are last. The automatic order puts **待記錄** first across the roster. Editors see all students by default and can filter by teacher. Teachers see only their own lessons, including classes they cover as substitutes.
 
 The editor and assigned teachers can mark **假期** or **天氣** for one student or the whole class. Either mark closes the entire lesson and credits zero teaching hours, even with students left unmarked. Clear any **出席** or **缺席** marks before saving a class closure.
 

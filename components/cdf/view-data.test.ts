@@ -16,6 +16,7 @@ import {
   monthDates,
   scheduleTeacher,
   shiftDate,
+  teacherName,
   weeklyAttendanceOrder,
 } from "./view-data";
 
@@ -185,7 +186,7 @@ test("weekly teacher filtering keeps pending substitutions and removes unrelated
   );
 });
 
-test("weekly attendance prioritizes one visible date and preserves roster order in each group", () => {
+test("weekly attendance uses pending-first order automatically and teacher order for a selected date", () => {
   const nextDay = shiftDate(date, 1);
   const roster = ["S003", "S002", "S004", "S001"].map((id) => ({
     ...fixture.students[0],
@@ -202,7 +203,15 @@ test("weekly attendance prioritizes one visible date and preserves roster order 
     }),
   ];
   const visibleDates = [date, nextDay];
-  const data = { ...fixture, students: roster, lessons: records };
+  const data = {
+    ...fixture,
+    students: roster,
+    teachers: [
+      { id: slot.teacher, name: "Ada", active: true },
+      { id: second.teacher, name: "Zara", active: true },
+    ],
+    lessons: records,
+  };
   const index = attendanceIndex(data, visibleDates, records, {
     includePending: true,
   });
@@ -212,37 +221,102 @@ test("weekly attendance prioritizes one visible date and preserves roster order 
       visibleDates,
       index,
       today,
+      (id) => teacherName(data, id),
       selected
     );
     return [priorityDate, ...orderedStudents.map((student) => student.id)];
   }
   assert.deepEqual(order(nextDay), [nextDay, "S003", "S001", "S002", "S004"]);
   assert.deepEqual(order(dates[1]), [date, "S002", "S004", "S001", "S003"]);
-  assert.deepEqual(order(nextDay, date), [date, "S002", "S004", "S001", "S003"]);
+  assert.deepEqual(order(nextDay, date), [date, "S004", "S001", "S002", "S003"]);
   assert.deepEqual(order(nextDay, dates[1]), order(nextDay));
 
-  const html = renderToStaticMarkup(
-    createElement(AttendancePage, {
-      data,
-      week: date,
-      today: dates[1],
-      canEdit: true,
-      onWeek() {},
-      onDetail() {},
-    })
+  function renderAttendance(linkedAttendanceDate?: string) {
+    return renderToStaticMarkup(
+      createElement(AttendancePage, {
+        data,
+        week: date,
+        today: dates[1],
+        canEdit: true,
+        linkedAttendanceDate,
+        onWeek() {},
+        onDetail() {},
+      })
+    );
+  }
+  const html = renderAttendance();
+  assert.match(
+    html,
+    /aria-sort="other"[^>]*><button[^>]*1月7日按教師姓名 A–Z 排序，每位教師的待記錄學生優先" aria-pressed="false" aria-description="目前按這天排序，待記錄學生優先"/
   );
   assert.match(
     html,
-    /aria-sort="other"[^>]*><button[^>]*1月7日待記錄學生優先" aria-pressed="true"/
+    /1月8日按教師姓名 A–Z 排序，每位教師的待記錄學生優先" aria-pressed="false"/
   );
-  assert.match(html, /1月8日待記錄學生優先" aria-pressed="false"/);
+  const selectedHtml = renderAttendance(date);
+  assert.match(
+    selectedHtml,
+    /aria-sort="other"[^>]*><button[^>]*1月7日按教師姓名 A–Z 排序，每位教師的待記錄學生優先" aria-pressed="true"/
+  );
+  assert.doesNotMatch(
+    selectedHtml,
+    /aria-description="目前按這天排序，待記錄學生優先"/
+  );
   const rows = [...html.matchAll(/<tr>(.*?)<\/tr>/g)].slice(1);
   assert.deepEqual(
     rows.map((row) => row[1].match(/Student (S\d+)/)?.[1]),
     ["S002", "S004", "S001", "S003"]
   );
   assert.ok(rows.every((row) => [...row[1].matchAll(/<td\b/g)].length === 2));
-  assert.match(rows[0][1], /1月7日、待記錄 未知教師、出席 未知教師/);
+  assert.match(rows[0][1], /1月7日、待記錄 Zara、出席 Ada/);
+  const selectedRows = [...selectedHtml.matchAll(/<tr>(.*?)<\/tr>/g)].slice(1);
+  assert.deepEqual(
+    selectedRows.map((row) => row[1].match(/Student (S\d+)/)?.[1]),
+    ["S004", "S001", "S002", "S003"]
+  );
+});
+
+test("selected-date groups follow the teacher on the first displayed attendance item", () => {
+  const roster = [
+    "S007", "S001", "S009", "S003", "S002", "S004", "S005", "S006",
+  ].map((id) => ({ ...fixture.students[0], id }));
+  const data = {
+    ...fixture,
+    students: roster,
+    teachers: [
+      { id: slot.teacher, name: "Zara", active: true },
+      { id: second.teacher, name: "Ada", active: true },
+    ],
+  };
+  const records = [
+    saved(slot, {
+      actual_teacher: second.teacher,
+      attendance: { S001: "出席", S002: "出席" },
+    }),
+    saved(second, {
+      planned: true,
+      actual_teacher: slot.teacher,
+      attendance: { S003: null },
+    }),
+    saved(slot, { attendance: { S002: null, S004: null, S006: "出席" } }),
+    saved(second, {
+      actual_teacher: slot.teacher,
+      attendance: { S005: "老師請假" },
+    }),
+  ];
+  const index = attendanceIndex(data, [date], records, { includePending: true });
+  const result = weeklyAttendanceOrder(
+    roster,
+    [date],
+    index,
+    date,
+    (id) => teacherName(data, id),
+    date
+  );
+  assert.deepEqual(
+    result.orderedStudents.map((student) => student.id),
+    ["S003", "S001", "S005", "S002", "S004", "S006", "S007", "S009"]
+  );
 });
 
 test("recorded attendance stays above blank cells when no marks are pending", () => {
@@ -257,7 +331,13 @@ test("recorded attendance stays above blank cells when no marks are pending", ()
   const index = attendanceIndex(fixture, [date], records, {
     includePending: true,
   });
-  const result = weeklyAttendanceOrder(roster, [date], index, dates[1]);
+  const result = weeklyAttendanceOrder(
+    roster,
+    [date],
+    index,
+    dates[1],
+    (id) => teacherName(fixture, id)
+  );
   assert.equal(result.priorityDate, date);
   assert.deepEqual(
     result.orderedStudents.map((student) => student.id),

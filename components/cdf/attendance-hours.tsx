@@ -92,11 +92,17 @@ export function AttendancePage({
   const dates = days.filter((date) =>
     students.some((student) => index.get(student.id)?.has(date))
   );
+  const teacherNames = new Map(
+    data.teachers.map((teacher) => [teacher.id, teacher.name])
+  );
+  const teacherName = (id: string | null) =>
+    id ? (teacherNames.get(id) ?? "未知教師") : "未分配";
   const { priorityDate, orderedStudents } = weeklyAttendanceOrder(
     students,
     dates,
     index,
     today,
+    teacherName,
     selectedDate
   );
   const todayInWeek = days.find((date) => date === today);
@@ -110,11 +116,6 @@ export function AttendancePage({
     const items = index.get(student.id)?.get(dayDate);
     return items ? [{ student, items }] : [];
   });
-  const teacherNames = new Map(
-    data.teachers.map((teacher) => [teacher.id, teacher.name])
-  );
-  const teacherName = (id: string | null) =>
-    id ? (teacherNames.get(id) ?? "未知教師") : "未分配";
   const openRollCall = (date: string) => onDetail({ kind: "day", date });
 
   return (
@@ -223,7 +224,11 @@ export function AttendancePage({
                   <DayColumns
                     dates={dates}
                     today={today}
-                    sort={{ date: priorityDate, onDate: setSelectedDate }}
+                    sort={{
+                      date: priorityDate,
+                      selectedDate,
+                      onDate: setSelectedDate,
+                    }}
                   />
                 </tr>
               </thead>
