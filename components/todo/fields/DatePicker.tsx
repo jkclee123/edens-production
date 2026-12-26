@@ -47,6 +47,11 @@ export function DatePicker({
     onChange({ reminderDate: draftTimestamp, reminderTime: draftTime });
   };
 
+  const clearReminder = () => {
+    dialogRef.current?.close();
+    if (hasDate) onChange({ reminderDate: null });
+  };
+
   return (
     <div className="inline-flex items-center">
       <button
@@ -77,7 +82,7 @@ export function DatePicker({
       {hasDate && (
         <button
           type="button"
-          onClick={() => onChange({ reminderDate: null })}
+          onClick={clearReminder}
           disabled={disabled}
           className="flex h-8 w-6 items-center justify-center rounded text-sm text-text-muted transition-colors hover:text-error focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
           title="清除提醒"
@@ -92,7 +97,12 @@ export function DatePicker({
         aria-labelledby={titleId}
         className="m-auto w-[calc(100%_-_2rem)] max-w-xs rounded-xl border border-border bg-surface p-4 text-foreground shadow-xl backdrop:bg-background/80"
       >
-        <h2 id={titleId} className="mb-3 text-base font-semibold">
+        {/* Give showModal a focus target before the date input so iOS doesn't open its picker. */}
+        <h2
+          id={titleId}
+          tabIndex={-1}
+          className="mb-3 text-base font-semibold outline-none"
+        >
           編輯提醒
         </h2>
         <form onSubmit={saveReminder} className="space-y-3">
@@ -103,7 +113,7 @@ export function DatePicker({
             onChange={(event) => setDraftDate(event.target.value)}
             disabled={disabled}
             required
-            className="scheme-dark max-sm:text-base"
+            className="min-h-11 min-w-0 max-w-full scheme-dark max-sm:appearance-none max-sm:text-base"
           />
           {draftDate && (
             <Input
@@ -114,10 +124,20 @@ export function DatePicker({
               onChange={(event) => setDraftTime(event.target.value)}
               disabled={disabled}
               required
-              className="scheme-dark max-sm:text-base"
+              className="min-h-11 min-w-0 max-w-full scheme-dark max-sm:appearance-none max-sm:text-base"
             />
           )}
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {(hasDate || draftDate) && (
+              <button
+                type="button"
+                className="mr-auto min-h-11 rounded-lg px-2 text-sm font-medium text-red-400 hover:bg-error/10"
+                disabled={disabled}
+                onClick={clearReminder}
+              >
+                清除提醒
+              </button>
+            )}
             <Button
               type="button"
               variant="ghost"

@@ -1,5 +1,5 @@
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import { useMutation, useQuery } from "@/lib/data";
 import { Dialog, Button, Input, Select } from "@/components/ui";
 import { useUserEmail } from "@/lib/hooks/useUserEmail";
@@ -20,6 +20,7 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
   const createTodo = useMutation("todos.create");
   const userEmail = useUserEmail();
   const users = useQuery("users.list", {});
+  const reminderDateId = useId();
 
   const [formData, setFormData] = useState<{
     name: string;
@@ -117,16 +118,37 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
           disabled={isSubmitting}
         />
 
-        <Input
-          label="提醒日期"
-          type="date"
-          value={formData.reminderDate}
-          onChange={(e) =>
-            setFormData({ ...formData, reminderDate: e.target.value })
-          }
-          disabled={isSubmitting}
-          className="scheme-dark max-sm:text-base"
-        />
+        <div>
+          <div className="mb-1.5 flex items-center justify-between text-sm font-medium">
+            <label htmlFor={reminderDateId}>提醒日期</label>
+            {formData.reminderDate && (
+              <button
+                type="button"
+                className="-my-1.5 rounded px-2 py-1.5 text-red-400 hover:bg-error/10"
+                disabled={isSubmitting}
+                onClick={() =>
+                  setFormData({
+                    ...formData,
+                    reminderDate: "",
+                    reminderTime: DEFAULT_REMINDER_TIME,
+                  })
+                }
+              >
+                清除提醒
+              </button>
+            )}
+          </div>
+          <Input
+            id={reminderDateId}
+            type="date"
+            value={formData.reminderDate}
+            onChange={(e) =>
+              setFormData({ ...formData, reminderDate: e.target.value })
+            }
+            disabled={isSubmitting}
+            className="min-h-11 min-w-0 max-w-full scheme-dark max-sm:appearance-none max-sm:text-base"
+          />
+        </div>
 
         {formData.reminderDate && (
           <Input
@@ -139,7 +161,7 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
             }
             disabled={isSubmitting}
             required
-            className="scheme-dark max-sm:text-base"
+            className="min-h-11 min-w-0 max-w-full scheme-dark max-sm:appearance-none max-sm:text-base"
           />
         )}
 
