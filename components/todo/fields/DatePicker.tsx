@@ -59,7 +59,7 @@ export function DatePicker({
         compact
         className={`text-xs ${
           isToday
-            ? "bg-warning/20 font-bold text-warning"
+            ? "font-bold text-warning"
             : dateTime
               ? "text-foreground/80"
               : "text-text-muted"
