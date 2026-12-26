@@ -3,42 +3,127 @@ name: Weekly bun update
 on:
   schedule:
     # Runs every 7 days, Mondays at 06:00 UTC.
-    # (GitHub cron has no literal "every N days"; a day-of-week schedule
-    #  is the only way to get a true, stable 7-day interval.)
     - cron: "0 6 * * 1"
-  workflow_dispatch: {} # allow manual runs from the Actions tab
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  BUN_VERSION: '1.5.0' # Keep in sync with the Vercel install command.
 
 jobs:
-  bun-update:
+  prepare:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Update dependencies
+        id: update
+        run: |
+          # Allow a week for newly published releases to be vetted.
+          bun update --ignore-scripts --minimum-release-age=604800
+          if git diff --quiet HEAD -- package.json bun.lock; then
+            echo "No dependency changes."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload updated dependency files
+        id: upload
+        if: steps.update.outputs.changed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: bun-update-${{ github.run_attempt }}
+          path: |
+            package.json
+            bun.lock
+          if-no-files-found: error
+
+  validate:
+    needs: prepare
+    if: needs.prepare.outputs.artifact-id != ''
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
 
-      - name: Update dependencies
-        run: bun update
+      - name: Download updated dependency files
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/bun-update
 
-      - name: Verify build still passes
+      - name: Install dependencies
+        run: |
+          cp "$RUNNER_TEMP/bun-update/package.json" "$RUNNER_TEMP/bun-update/bun.lock" .
+          bun install --frozen-lockfile
+
+      - name: Run CDF tests
+        run: bun run test:cdf
+
+      - name: Build
         env:
           NEXT_PUBLIC_CONVEX_URL: ${{ secrets.NEXT_PUBLIC_CONVEX_URL }}
-        run: |
-          bun install --frozen-lockfile
-          bun run build
+        run: bun run build
+
+  push:
+    needs: [prepare, validate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Download validated dependency files
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/bun-update
 
       - name: Commit and push
         run: |
+          cp "$RUNNER_TEMP/bun-update/package.json" "$RUNNER_TEMP/bun-update/bun.lock" .
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git diff --quiet -- package.json bun.lock; then
-            echo "No dependency changes — nothing to commit."
-            exit 0
-          fi
-          git add package.json bun.lock
+          git add -- package.json bun.lock
           git commit -m "chore(deps): weekly bun update"
-          git push
+
+          # Check the branch tip advertised during push, including branch deletion.
+          hooks=$(mktemp -d)
+          cat > "$hooks/pre-push" <<'EOF'
+          #!/bin/sh
+          set -eu
+          read -r local_ref local_oid remote_ref remote_oid
+          if [ "$remote_ref" != "$GITHUB_REF" ] || [ "$remote_oid" != "$GITHUB_SHA" ]; then
+            echo "The originating branch changed after this run started." >&2
+            exit 1
+          fi
+          EOF
+          chmod +x "$hooks/pre-push"
+          git -c core.hooksPath="$hooks" push origin "HEAD:$GITHUB_REF"
