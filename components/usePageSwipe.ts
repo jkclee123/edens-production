@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
@@ -24,9 +25,15 @@ const OPEN_DIALOG = 'dialog[open], [aria-modal="true"]';
 const SNAP_DURATION = 220;
 const CLICK_SUPPRESSION_DURATION = 500;
 
+type CrewDestination = (typeof navItems)[number]["to"];
+
+export function crewPagePath(to: CrewDestination) {
+  return to === "/cdf" ? "/cdf/attendance" : to;
+}
+
 interface PageMotion {
   phase: "dragging" | "settling" | "navigating";
-  destination?: number;
+  destination?: CrewDestination;
   offset: number;
   frame?: number;
   animation?: Animation;
@@ -36,7 +43,7 @@ function translate(offset: number) {
   return `translate3d(${offset}px, 0, 0)`;
 }
 
-export function usePageSwipe(ready: boolean) {
+export function usePageSwipe() {
   const router = useRouter();
   const ref = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -46,12 +53,22 @@ export function usePageSwipe(ready: boolean) {
     side: number;
   } | null>(null);
   const suppressClickUntil = useRef(-Infinity);
+  const resetAfterHandoff = useRef(false);
+
+  // Remove the slide transform in the same commit that makes the pane active.
+  useLayoutEffect(() => {
+    if (!preview && resetAfterHandoff.current) {
+      resetAfterHandoff.current = false;
+      pageRef.current?.style.removeProperty("transform");
+      ref.current?.style.removeProperty("--swipe-highlight");
+    }
+  }, [preview]);
 
   useEffect(() => {
     const shell = ref.current;
     const page = pageRef.current;
     const swipeRegion = swipeRegionRef.current;
-    if (!ready || !shell || !page || !swipeRegion) return;
+    if (!shell || !page || !swipeRegion) return;
     const surface = shell;
     const content = page;
     const region = swipeRegion;
@@ -60,15 +77,19 @@ export function usePageSwipe(ready: boolean) {
     let gesture: PageSwipeGesture | null = null;
     let motion: PageMotion | undefined;
 
-    function clearMotion() {
+    function clearMotion(handingOff = false) {
       if (!motion) return;
       if (motion.frame !== undefined) cancelAnimationFrame(motion.frame);
       motion.animation?.cancel();
       motion = undefined;
-      setPreview(null);
       surface.removeAttribute("data-swiping");
-      surface.style.removeProperty("--swipe-highlight");
-      content.style.removeProperty("transform");
+      if (handingOff) {
+        resetAfterHandoff.current = true;
+      } else {
+        surface.style.removeProperty("--swipe-highlight");
+        content.style.removeProperty("transform");
+      }
+      setPreview(null);
     }
 
     function abort() {
@@ -127,10 +148,10 @@ export function usePageSwipe(ready: boolean) {
         );
         if (motion !== current || !target) return;
         current.phase = "navigating";
-        current.destination = destination;
+        current.destination = target.to;
         await router.navigate({ to: target.to });
       } finally {
-        if (motion === current) clearMotion();
+        if (motion === current) clearMotion(current.phase === "navigating");
       }
     }
 
@@ -226,11 +247,11 @@ export function usePageSwipe(ready: boolean) {
           fromLocation?.state.__TSR_key === toLocation.state.__TSR_key
         )
           return;
-        if (
-          motion?.phase === "navigating" &&
-          pageSwipeIndex(toLocation.pathname, navItems) === motion.destination
-        )
-          return;
+        if (motion?.phase === "navigating" && motion.destination) {
+          const to = motion.destination;
+          const href = toLocation.href.replace(/\/$/, "");
+          if (href === to || href === crewPagePath(to)) return;
+        }
         abort();
       }
     );
@@ -254,7 +275,7 @@ export function usePageSwipe(ready: boolean) {
       surface.removeEventListener("touchcancel", cancel);
       abort();
     };
-  }, [ready, router]);
+  }, [router]);
 
   function onPointerDownCapture(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType !== "touch") suppressClickUntil.current = -Infinity;

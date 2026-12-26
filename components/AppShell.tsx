@@ -1,11 +1,16 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
-import { CatchBoundary, Link, useRouter } from "@tanstack/react-router";
+import {
+  CatchBoundary,
+  Link,
+  useMatches,
+  useRouter,
+} from "@tanstack/react-router";
 import { usePathname, usePendingPage } from "@/lib/navigation";
 import { useSession } from "@/lib/session";
 import { Nav, navItems } from "./Nav";
 import { CrewPageContext, CrewPageLoading, LoadingPage } from "./Loading";
 import { DailyVerseDivider } from "./ui/DailyVerseDivider";
-import { usePageSwipe } from "./usePageSwipe";
+import { crewPagePath, usePageSwipe } from "./usePageSwipe";
 import logo from "@/src/crew.png";
 
 const loadCdfWorkspace = () => import("./cdf/workspace");
@@ -25,16 +30,11 @@ function pageWidth(pathname: string) {
   return pathname.split("/")[1] === "cdf" ? "max-w-[105rem]" : "max-w-7xl";
 }
 
-function previewPath(to: (typeof navItems)[number]["to"]) {
-  return to === "/cdf" ? "/cdf/attendance" : to;
-}
-
-function usePreloadNeighbors(ready: boolean) {
+function usePreloadNeighbors() {
   const router = useRouter();
   const section = usePathname().split("/")[1];
   useEffect(() => {
     if (
-      !ready ||
       !window.matchMedia(
         "(width < 64rem) and (prefers-reduced-motion: no-preference)"
       ).matches
@@ -45,38 +45,44 @@ function usePreloadNeighbors(ready: boolean) {
     // Warm code only. Data queries start when a page is actually revealed.
     for (const item of [navItems[index - 1], navItems[index + 1]]) {
       if (!item) continue;
-      const route = router.routesByPath[previewPath(item.to)];
+      const route = router.routesByPath[crewPagePath(item.to)];
       void router.loadRouteChunk(route)?.catch(() => undefined);
       if (item.to === "/cdf") void loadCdfWorkspace().catch(() => undefined);
     }
-  }, [ready, router, section]);
+  }, [router, section]);
 }
 
-// Only mount the adjacent page during a drag. Leave the active route and
-// browser history untouched until the gesture commits.
-function SwipePreview({ index, side }: { index: number; side: number }) {
-  const router = useRouter();
-  const { to } = navItems[index];
-  const Page = router.routesByPath[previewPath(to)].options.component;
-  const fallback = <CrewPageLoading />;
+function CrewPane({
+  path,
+  side,
+  cdf,
+  children,
+}: {
+  path: string;
+  side?: number;
+  cdf?: boolean;
+  children: ReactNode;
+}) {
+  const previewing = side !== undefined;
   return (
     <div
-      inert
-      aria-hidden="true"
-      className={`absolute inset-0 overflow-hidden bg-background ${pageGutters}`}
-      style={{ transform: `translateX(${side * 100}%)` }}
+      inert={previewing || undefined}
+      aria-hidden={previewing || undefined}
+      className={`${pageGutters}${previewing ? " absolute inset-0 overflow-hidden bg-background" : ""}`}
+      style={
+        previewing ? { transform: `translateX(${side * 100}%)` } : undefined
+      }
     >
-      <div className={`mx-auto min-w-0 ${pageWidth(to)}`}>
-        <CatchBoundary getResetKey={() => to} errorComponent={CrewPageLoading}>
-          <Suspense fallback={fallback}>
-            {!Page ? (
-              fallback
-            ) : to === "/cdf" ? (
-              <CdfWorkspace>
-                <Page />
-              </CdfWorkspace>
+      <div className={`mx-auto min-w-0 ${pageWidth(path)}`}>
+        <CatchBoundary
+          getResetKey={() => path}
+          errorComponent={previewing ? CrewPageLoading : undefined}
+        >
+          <Suspense fallback={<CrewPageLoading />}>
+            {cdf ? (
+              <CdfWorkspace previewing={previewing}>{children}</CdfWorkspace>
             ) : (
-              <Page />
+              children
             )}
           </Suspense>
         </CatchBoundary>
@@ -90,8 +96,13 @@ interface AppShellProps {
 }
 
 export function AppShell({ children }: AppShellProps) {
-  const { data: session, status } = useSession();
-  const ready = status !== "loading" && Boolean(session);
+  const { data: session } = useSession();
+  if (!session) return <LoadingPage />;
+  return <SignedInShell>{children}</SignedInShell>;
+}
+
+function SignedInShell({ children }: AppShellProps) {
+  const router = useRouter();
   const pathname = usePathname().replace(/\/$/, "");
   const section = pathname.split("/")[1];
   const title =
@@ -100,16 +111,36 @@ export function AppShell({ children }: AppShellProps) {
   const pending = usePendingPage();
   const pendingPage =
     pending && !(section === "cdf" && pending.from.split("/")[1] === "cdf");
-  usePreloadNeighbors(ready);
-  const { pageRef, swipeRegionRef, preview, surfaceProps } = usePageSwipe(ready);
-  // The swipe stays on screen until the navigation promise settles. Don't
-  // mount a second copy of the destination during that handoff.
-  const previewingDestination =
-    preview && navItems[preview.index].section === section;
+  usePreloadNeighbors();
+  const { pageRef, swipeRegionRef, preview, surfaceProps } = usePageSwipe();
+  const { leafPath, inCdf } = useMatches({
+    select: (matches) => {
+      const leaf = matches.at(-1);
+      return {
+        leafPath:
+          leaf?.status === "success" && !leaf._notFound
+            ? leaf.fullPath
+            : undefined,
+        inCdf: matches.some(
+          (match) =>
+            match.routeId === "/_crew/cdf" && match.status === "success"
+        ),
+      };
+    },
+    structuralSharing: true,
+  });
 
-  if (status === "loading" || !session) {
-    return <LoadingPage />;
-  }
+  // The router still owns matching, redirects and the outlet for nested pages.
+  // The five swipe entry views share keyed panes with their previews.
+  const active = navItems.find(
+    ({ to }) => crewPagePath(to) === leafPath && (to !== "/cdf" || inCdf)
+  );
+  const activePath = inCdf ? "/cdf" : (active?.to ?? "outlet");
+  const previewPath = preview ? navItems[preview.index].to : undefined;
+  const panes =
+    previewPath && previewPath !== activePath
+      ? [activePath, previewPath]
+      : [activePath];
 
   return (
     <div
@@ -152,16 +183,40 @@ export function AppShell({ children }: AppShellProps) {
           <CrewPageContext.Provider value={true}>
             <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
               <div ref={pageRef} className="crew-page-body relative flex-1">
-                <div className={pageGutters}>
-                  <div className={`mx-auto min-w-0 ${pageWidth(pathname)}`}>
-                    {previewingDestination ? null : pendingPage ? (
-                      <CrewPageLoading />
-                    ) : (
-                      children
-                    )}
-                  </div>
-                </div>
-                {preview && <SwipePreview {...preview} />}
+                {pendingPage && !preview ? (
+                  <CrewPane path={pathname}>
+                    <CrewPageLoading />
+                  </CrewPane>
+                ) : (
+                  panes.map((path) => {
+                    const side =
+                      path === previewPath ? preview?.side : undefined;
+                    const view =
+                      path === previewPath || path === active?.to
+                        ? path
+                        : undefined;
+                    const Page =
+                      view &&
+                      router.routesByPath[crewPagePath(view)]?.options
+                        .component;
+                    return (
+                      <CrewPane
+                        key={path}
+                        path={path === "outlet" ? pathname : path}
+                        side={side}
+                        cdf={path === "/cdf"}
+                      >
+                        {Page ? (
+                          <Page />
+                        ) : side !== undefined ? (
+                          <CrewPageLoading />
+                        ) : (
+                          children
+                        )}
+                      </CrewPane>
+                    );
+                  })
+                )}
               </div>
             </div>
           </CrewPageContext.Provider>

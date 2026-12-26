@@ -73,7 +73,9 @@ export function useCdfWorkspace() {
   return context;
 }
 
-export function CdfWorkspace({ children }: { children: ReactNode }) {
+type WorkspaceProps = { children: ReactNode; previewing?: boolean };
+
+export function CdfWorkspace({ children, previewing }: WorkspaceProps) {
   const { data: session, status } = useSession();
   if (status === "loading") return <CrewPageLoading />;
   const email = session?.user?.email;
@@ -86,25 +88,27 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
     );
   }
   return (
-    <SignedInWorkspace key={normalizeEmail(email)}>
+    <SignedInWorkspace key={normalizeEmail(email)} previewing={previewing}>
       {children}
     </SignedInWorkspace>
   );
 }
 
-function SignedInWorkspace({ children }: { children: ReactNode }) {
-  const segment = usePathname().split("/")[2];
+function SignedInWorkspace({ children, previewing }: WorkspaceProps) {
+  const locationPath = usePathname();
+  const pathname = previewing ? "/cdf/attendance" : locationPath;
+  const segment = pathname.split("/")[2];
   const section: CdfSection =
     segment && Object.hasOwn(sections, segment)
       ? (segment as CdfSection)
       : "attendance";
-  const pathname = usePathname();
   const pending = usePendingPage();
   const switchingTabs =
+    !previewing &&
     pending?.from.split("/")[1] === "cdf" && pending.to.split("/")[1] === "cdf";
   const searchParams = useSearchParams();
   const linkedAttendanceDate =
-    segment === "attendance"
+    !previewing && segment === "attendance"
       ? attendanceLinkDate(searchParams.getAll("date"))
       : undefined;
   const [today, setToday] = useState("");

@@ -1,4 +1,10 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useState, type ContextType } from "react";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
 import { AppShell } from "@/components/AppShell";
@@ -29,12 +35,38 @@ export const Route = createFileRoute("/_crew")({
 
 function Crew() {
   const { session } = Route.useRouteContext();
-  useLiveUpdates(session.expiresAt);
   return (
-    <SessionContext.Provider value={session}>
-      <AppShell>
-        <Outlet />
-      </AppShell>
-    </SessionContext.Provider>
+    <CrewSession
+      key={JSON.stringify([session.user.email, session.isCdfOwner])}
+      session={session}
+    />
+  );
+}
+
+function CrewSession({
+  session,
+}: {
+  session: NonNullable<ContextType<typeof SessionContext>>;
+}) {
+  // Speculative data belongs to the authorized crew account.
+  const parentClient = useQueryClient();
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: parentClient.getDefaultOptions() })
+  );
+  return (
+    <QueryClientProvider client={client}>
+      <SessionContext.Provider value={session}>
+        <CrewPages expiresAt={session.expiresAt} />
+      </SessionContext.Provider>
+    </QueryClientProvider>
+  );
+}
+
+function CrewPages({ expiresAt }: { expiresAt: number }) {
+  useLiveUpdates(expiresAt);
+  return (
+    <AppShell>
+      <Outlet />
+    </AppShell>
   );
 }
