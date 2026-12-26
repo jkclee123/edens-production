@@ -7,13 +7,18 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { CatchBoundary, Link, useRouter } from "@tanstack/react-router";
+import {
+  CatchBoundary,
+  Link,
+  useRouter,
+  useRouterState,
+} from "@tanstack/react-router";
 import { CircleUserRound, LogOut, UserRound } from "lucide-react";
 import { usePathname } from "@/lib/navigation";
 import { signOut, useSession } from "@/lib/session";
 import { useQuery } from "@/lib/data";
 import { Nav, navItems } from "./Nav";
-import { LoadingPage } from "./Loading";
+import { Loading, LoadingPage } from "./Loading";
 import { usePageSwipe } from "./usePageSwipe";
 import logo from "@/src/crew.png";
 
@@ -47,13 +52,22 @@ function usePreloadNeighbors(ready: boolean) {
   }, [ready, router, section]);
 }
 
+function CdfLoading() {
+  return (
+    <div role="status" className="grid h-full place-items-center">
+      <Loading size="lg" message="載入課務紀錄..." />
+    </div>
+  );
+}
+
 // Only mount the adjacent page during a drag. Leave the active route and
 // browser history untouched until the gesture commits.
 function SwipePreview({ index, side }: { index: number; side: number }) {
   const router = useRouter();
   const { to, label } = navItems[index];
   const Page = router.routesByPath[previewPath(to)].options.component;
-  const fallback = <h1 className="text-2xl font-bold font-display">{label}</h1>;
+  const title = <h1 className="text-2xl font-bold font-display">{label}</h1>;
+  const fallback = to === "/cdf" ? <CdfLoading /> : title;
   return (
     <div
       inert
@@ -61,7 +75,7 @@ function SwipePreview({ index, side }: { index: number; side: number }) {
       className="absolute inset-0 overflow-hidden bg-background px-3 py-6"
       style={{ transform: `translateX(${side * 100}%)` }}
     >
-      <CatchBoundary getResetKey={() => to} errorComponent={() => fallback}>
+      <CatchBoundary getResetKey={() => to} errorComponent={() => title}>
         <Suspense fallback={fallback}>
           {!Page ? (
             fallback
@@ -90,6 +104,12 @@ export function AppShell({ children }: AppShellProps) {
   const menuId = useId();
   const currentUser = useQuery("users.getCurrent", {});
   const ready = status !== "loading" && Boolean(session);
+  const enteringCdf = useRouterState({
+    select: ({ isLoading, location, resolvedLocation }) =>
+      isLoading &&
+      location.pathname.split("/")[1] === "cdf" &&
+      resolvedLocation?.pathname.split("/")[1] !== "cdf",
+  });
   usePreloadNeighbors(ready);
   const { pageRef, preview, surfaceProps } = usePageSwipe(
     ready,
@@ -213,7 +233,7 @@ export function AppShell({ children }: AppShellProps) {
         className="relative isolate mb-[var(--crew-bottom-clearance,0px)] min-h-0 flex-1 lg:ml-[calc(var(--spacing-crew-rail)+env(safe-area-inset-left))]"
       >
         <main className="h-full overflow-auto py-6 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] lg:px-6 lg:pr-[max(1.5rem,env(safe-area-inset-right))] lg:pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-          {children}
+          {enteringCdf ? <CdfLoading /> : children}
         </main>
         {preview && <SwipePreview {...preview} />}
       </div>

@@ -9,6 +9,8 @@ import {
   createRouter,
   RouterContextProvider,
 } from "@tanstack/react-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AppShell } from "../components/AppShell";
 import { Nav } from "../components/Nav";
 import { CdfWorkspace } from "../components/cdf/workspace";
 import { SessionContext } from "../lib/session";
@@ -49,7 +51,17 @@ async function renderNavigation(
   return renderToStaticMarkup(
     createElement(RouterContextProvider, {
       router,
-      children,
+      children: createElement(QueryClientProvider, {
+        client: new QueryClient(),
+        children: createElement(SessionContext.Provider, {
+          value: {
+            user: { email: "test@example.com", name: "Test" },
+            isCdfOwner: false,
+            expiresAt: Date.now() + 60000,
+          },
+          children,
+        }),
+      }),
     })
   );
 }
@@ -58,14 +70,7 @@ test("CDF tabs keep their icons while the page loads", async () => {
   const html = await renderNavigation(
     "/cdf/attendance",
     "/cdf/schedule",
-    createElement(SessionContext.Provider, {
-      value: {
-        user: { email: "test@example.com", name: "Test" },
-        isCdfOwner: false,
-        expiresAt: Date.now() + 60000,
-      },
-      children: createElement(CdfWorkspace, { children: null }),
-    })
+    createElement(CdfWorkspace, { children: null })
   );
   const tabs = html.match(/<nav\b.*?<\/nav>/)?.[0] ?? "";
   assert.equal(tabs.match(/<svg\b/g)?.length, 5);
@@ -73,11 +78,14 @@ test("CDF tabs keep their icons while the page loads", async () => {
   assert.match(html, /animate-spin.*載入課務紀錄/);
 });
 
-test("only the main CDF icon spins while entering CDF", async () => {
+test("entering CDF shows a spinner in the page and keeps navigation icons static", async () => {
+  const shell = createElement(AppShell, { children: "Page content" });
   for (const to of ["/cdf", "/cdf/attendance"]) {
-    const html = await renderNavigation("/todo", to);
+    const html = await renderNavigation("/todo", to, shell);
     assert.equal(html.match(/animate-spin/g)?.length, 1);
-    assert.match(html, /href="\/cdf"[^>]*><span role="status"/);
+    assert.match(html, /<main\b[^>]*>.*animate-spin.*載入課務紀錄.*<\/main>/);
+    assert.doesNotMatch(html, /Page content/);
+    assert.match(html, /href="\/cdf"[^>]*><svg\b/);
   }
 
   for (const [from, to] of [
@@ -86,7 +94,9 @@ test("only the main CDF icon spins while entering CDF", async () => {
     ["/todo", "/cdf-other"],
     ["/cdf/attendance"],
   ]) {
-    assert.doesNotMatch(await renderNavigation(from, to), /animate-spin/);
+    const html = await renderNavigation(from, to, shell);
+    assert.doesNotMatch(html, /animate-spin/);
+    assert.match(html, /Page content/);
   }
 });
 
