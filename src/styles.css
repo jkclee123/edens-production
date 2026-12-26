@@ -5,6 +5,7 @@
   --color-foreground: #f5f5f5;
   --color-accent: #5D1EDA;
   --color-accent-hover: #7B3FF2;
+  --color-accent-light: color-mix(in srgb, var(--color-accent-hover) 65%, var(--color-foreground));
   --color-accent-muted: #4A18B0;
   --color-brand-green: #11DC9C;
   --color-surface: #161616;
@@ -20,8 +21,12 @@
   --font-body: "Inter Variable", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
 
-  --spacing-crew-bottom-nav: 5rem;
+  --spacing-crew-bottom-nav: 4rem;
   --spacing-crew-rail: 5.2rem;
+}
+
+[data-swiping] .crew-nav-indicator {
+  transition: none;
 }
 
 @layer base {

@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { usePathname } from "@/lib/navigation";
 
-const navItems = [
+export const navItems = [
   { section: "inventory", to: "/inventory", label: "庫存", icon: Package },
   { section: "notice", to: "/notice", label: "告示", icon: CircleAlert },
   { section: "todo", to: "/todo", label: "待辦事項", icon: ListChecks },
@@ -27,6 +27,7 @@ export function Nav() {
 
   return (
     <nav
+      data-page-swipe-nav
       aria-label="主要導覽"
       className="crew-navigation group fixed inset-x-0 bottom-0 z-20 bg-surface/85 pl-safe pr-safe pb-safe backdrop-blur-md lg:inset-y-0 lg:right-auto lg:box-content lg:w-crew-rail lg:overflow-x-hidden lg:overflow-y-auto lg:bg-surface lg:pr-0 lg:pt-safe lg:backdrop-blur-none lg:hover:w-[200px] lg:has-[:focus-visible]:w-[200px] motion-safe:lg:transition-[width] motion-safe:lg:duration-300"
     >
@@ -34,10 +35,12 @@ export function Nav() {
         {activeIndex !== -1 && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute left-0 top-1 flex w-1/5 justify-center motion-safe:transition-transform motion-safe:duration-[220ms] motion-safe:ease-out lg:hidden"
-            style={{ transform: `translateX(${activeIndex * 100}%)` }}
+            className="crew-nav-indicator pointer-events-none absolute left-0 top-1 flex w-1/5 justify-center motion-safe:transition-transform motion-safe:duration-[220ms] motion-safe:ease-out lg:hidden"
+            style={{
+              transform: `translateX(var(--swipe-highlight, ${activeIndex * 100}%))`,
+            }}
           >
-            <div className="h-[3.625rem] w-[calc(100%-0.25rem)] max-w-[5.5rem] rounded-2xl bg-surface-elevated" />
+            <div className="h-14 w-[calc(100%-0.25rem)] max-w-[5.5rem] rounded-2xl bg-surface-elevated" />
           </div>
         )}
         <ul
@@ -53,9 +56,9 @@ export function Nav() {
                   to={to}
                   activeOptions={{ includeSearch: false }}
                   aria-current={isActive ? "page" : undefined}
-                  className={`mx-auto flex h-[3.625rem] w-[calc(100%-0.25rem)] max-w-[5.5rem] flex-col items-center justify-center gap-1 rounded-2xl font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand-green focus-visible:ring-inset motion-safe:transition-colors lg:grid lg:h-11 lg:w-full lg:max-w-none lg:grid-cols-[calc(var(--spacing-crew-rail)-1.5rem)_1fr] lg:justify-start lg:gap-0 lg:overflow-hidden ${
+                  className={`mx-auto flex h-14 w-[calc(100%-0.25rem)] max-w-[5.5rem] flex-col items-center justify-center gap-1 rounded-2xl font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent-light focus-visible:ring-inset motion-safe:transition-colors lg:grid lg:h-11 lg:w-full lg:max-w-none lg:grid-cols-[calc(var(--spacing-crew-rail)-1.5rem)_1fr] lg:justify-start lg:gap-0 lg:overflow-hidden ${
                     isActive
-                      ? "text-brand-green lg:bg-surface-elevated"
+                      ? "text-accent-light lg:bg-surface-elevated"
                       : "text-text-muted hover:text-foreground lg:hover:bg-surface-elevated"
                   }`}
                 >

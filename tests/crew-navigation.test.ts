@@ -81,7 +81,10 @@ test("the selected link and mobile highlight follow section routes", async () =>
       [href],
       location
     );
-    assert.ok(html.includes(`transform:translateX(${offset}%)`), location);
+    assert.ok(
+      html.includes(`transform:translateX(var(--swipe-highlight, ${offset}%))`),
+      location
+    );
   }
 });
 
