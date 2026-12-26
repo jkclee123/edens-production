@@ -112,7 +112,7 @@ test("the header keeps the logo and sign-out follows the settings sections", asy
   assert.doesNotMatch(header, /<button\b|\/settings\/profile/);
   assert.match(html, /<h1[^>]*>設定<\/h1>/);
   assert.equal(html.match(/登出<\/button>/g)?.length, 1);
-  assert.match(html, /此裝置的推播提醒.*<\/section><button\b[^>]*>.*登出<\/button>/);
+  assert.match(html, /<h2[^>]*>推播提醒<\/h2>.*<\/section><button\b[^>]*>.*登出<\/button>/);
   assert.doesNotMatch(html, /登出後需重新開啟提醒/);
 });
 

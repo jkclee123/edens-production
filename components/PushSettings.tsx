@@ -104,11 +104,11 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
 
   return (
     <section
-      className="space-y-4 rounded-lg border border-border bg-surface-elevated px-4 py-6 sm:px-6"
+      className="flex flex-col gap-4 rounded-lg border border-border bg-surface-elevated px-4 py-6 sm:px-6"
       aria-labelledby={titleId}
     >
       <h2 id={titleId} className="text-lg font-semibold text-foreground">
-        此裝置的推播提醒
+        推播提醒
       </h2>
       {state.kind === "unsupported" && (
         <p className="text-sm text-text-muted">
@@ -155,11 +155,9 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
           {error || deniedNotice}
         </p>
       )}
-      {notice && (
-        <p role="status" className="sr-only">
-          {notice}
-        </p>
-      )}
+      <p role="status" className="sr-only">
+        {notice}
+      </p>
       {(state.kind === "error" || denied) && (
         <Button
           type="button"
