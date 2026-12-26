@@ -108,7 +108,7 @@ function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
     <div
       aria-live="polite"
       aria-label="Notifications"
-      className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-sm w-full pointer-events-none"
+      className="pointer-events-none fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(1rem+max(env(safe-area-inset-bottom),var(--crew-bottom-clearance,0px)))] left-[max(1rem,env(safe-area-inset-left))] z-[100] ml-auto flex max-w-sm flex-col gap-2"
     >
       {toasts.map((toast) => (
         <ToastItem key={toast.id} toast={toast} onDismiss={onDismiss} />
@@ -159,7 +159,7 @@ function ToastItem({ toast, onDismiss }: ToastItemProps) {
       className={`
         pointer-events-auto flex items-start gap-3 p-4
         border rounded-lg shadow-lg backdrop-blur-sm
-        animate-slide-up
+        motion-safe:animate-slide-up
         ${colors[toast.type]}
       `}
     >

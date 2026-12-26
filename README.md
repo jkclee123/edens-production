@@ -74,7 +74,9 @@ bun x wrangler r2 bucket create "edens-$EDENS_TARGET-photos"
 
 Set `D1_DATABASE_ID` to the returned database UUID. The Worker and database names are `edens-staging` and `edens-production` respectively for each environment. Configure all seven values listed in `.dev.vars.example` as Worker secrets on the matching Worker using the dashboard or Wrangler. Use independent OAuth secrets, session secrets and push keys for staging. Set the correct public origin before testing sign-in.
 
-The GitHub workflow verifies pull requests and main pushes. Dispatch **Verify and deploy Workers** to deploy. Only main can deploy production. Staging has no cron triggers. Production schedules are enabled only when the workflow's reminder option is checked, or locally with `ENABLE_CRONS=true bun run deploy`. Keep that option checked on subsequent releases once production reminders are active. The deployment command builds, applies migrations and deploys the generated Worker and client assets together. It does not import snapshots.
+**Verify and deploy Workers** verifies pull requests and automatically deploys the latest push to `main` to production after verification passes. The weekly dependency job explicitly dispatches the same workflow after updating `main`. Dispatch it manually to deploy staging or redeploy production from `main`. The deployment command builds, applies migrations and deploys the generated Worker and client assets together. It does not import snapshots.
+
+Staging has no cron triggers. Set the GitHub production environment variable `ENABLE_CRONS` to `true` once the previous schedules have stopped. Both automatic and manual deployments use that setting, which defaults to disabled. For a local production deployment with reminders active, use `ENABLE_CRONS=true bun run deploy`.
 
 ## Rehearsal and production cutover
 

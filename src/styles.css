@@ -19,6 +19,9 @@
   --font-display: "Space Grotesk Variable", system-ui, sans-serif;
   --font-body: "Inter Variable", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  --spacing-crew-bottom-nav: 5rem;
+  --spacing-crew-rail: 5.2rem;
 }
 
 @layer base {
@@ -33,6 +36,12 @@
 
   body {
     @apply bg-background text-foreground font-body;
+  }
+
+  body:has(.crew-navigation) {
+    @variant max-lg {
+      --crew-bottom-clearance: calc(var(--spacing-crew-bottom-nav) + env(safe-area-inset-bottom));
+    }
   }
 
   button, select {
