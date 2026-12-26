@@ -1,6 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { TodoCreateForm } from "@/components/todo/TodoCreateForm";
 import { DatePicker } from "@/components/todo/fields/DatePicker";
 import { ReminderDateInput } from "@/components/todo/fields/ReminderDateInput";
 import {
@@ -50,7 +52,23 @@ describe("Todo reminders", () => {
     expect(disabled).toMatch(/<button\b[^>]*\bdisabled=""/);
   });
 
-  test("uses the same field with a full date and time in the creation form", () => {
+  test("renders the new task form inline with the combined picker", () => {
+    const html = renderToStaticMarkup(
+      createElement(QueryClientProvider, {
+        client: new QueryClient(),
+        children: createElement(TodoCreateForm, {
+          nameRef: null,
+          onClose: () => {},
+        }),
+      })
+    );
+    expect(html).toContain('<form aria-label="新增任務"');
+    expect(html).not.toMatch(/<dialog|role="dialog"|aria-modal/);
+    expect(html).toContain('type="datetime-local"');
+    expect(html).toContain("建立任務");
+  });
+
+  test("shows the full date and time in the creation field", () => {
     const html = renderToStaticMarkup(
       createElement(ReminderDateInput, {
         id: "reminder",

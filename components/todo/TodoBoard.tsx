@@ -1,5 +1,5 @@
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useQuery } from "@/lib/data";
 import {
   CrewPageLoading,
@@ -16,7 +16,7 @@ import {
 } from "@/lib/types/todos";
 import { TodoTable } from "./TodoTable";
 import { TodoFilters as TodoFiltersComponent } from "./TodoFilters";
-import { TodoCreateModal } from "./TodoCreateModal";
+import { TodoCreateForm } from "./TodoCreateForm";
 import { TodoEmptyState } from "./TodoEmptyState";
 
 const PREF_KEY = "edens-todo-preferences";
@@ -26,7 +26,9 @@ const defaultPreferences = {
 };
 
 export function TodoBoard() {
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
+  const createButton = useRef<HTMLButtonElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
   const [preferences, setPreferences] = useState(defaultPreferences);
   const [isHydrated, setIsHydrated] = useState(false);
 
@@ -74,10 +76,6 @@ export function TodoBoard() {
     setPreferences((prev) => ({ ...prev, filters: {} }));
   }, []);
 
-  const handleCloseModal = useCallback(() => {
-    setIsCreateModalOpen(false);
-  }, []);
-
   const isLoading = todosResult === undefined;
   const isInitialLoad = useInitialPageLoading(isLoading);
   const hasError = todosResult === null;
@@ -92,7 +90,12 @@ export function TodoBoard() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <button
           type="button"
-          onClick={() => setIsCreateModalOpen(true)}
+          ref={createButton}
+          aria-expanded={isCreating}
+          onClick={() => {
+            if (isCreating) nameInput.current?.focus();
+            else setIsCreating(true);
+          }}
           className="inline-flex items-center gap-2 rounded-lg border border-accent bg-transparent px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/5"
         >
           <svg
@@ -116,6 +119,16 @@ export function TodoBoard() {
           onFiltersChange={handleFiltersChange}
         />
       </div>
+
+      {isCreating && (
+        <TodoCreateForm
+          nameRef={nameInput}
+          onClose={() => {
+            setIsCreating(false);
+            createButton.current?.focus();
+          }}
+        />
+      )}
 
       {/* Loading state */}
       {isLoading && <Loading message="載入任務..." />}
@@ -169,12 +182,6 @@ export function TodoBoard() {
             })}
         </div>
       )}
-
-      {/* Create modal */}
-      <TodoCreateModal
-        isOpen={isCreateModalOpen}
-        onClose={handleCloseModal}
-      />
     </div>
   );
 }

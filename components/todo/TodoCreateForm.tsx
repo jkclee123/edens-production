@@ -1,7 +1,6 @@
-
 import { useState, useEffect, useId, useRef } from "react";
 import { useMutation, useQuery } from "@/lib/data";
-import { Dialog, Button, Input, Select } from "@/components/ui";
+import { Button, Input, Select } from "@/components/ui";
 import { useUserEmail } from "@/lib/hooks/useUserEmail";
 import {
   TodoStatus,
@@ -11,12 +10,12 @@ import {
 } from "@/lib/types/todos";
 import { ReminderDateInput } from "./fields/ReminderDateInput";
 
-interface TodoCreateModalProps {
-  isOpen: boolean;
+interface TodoCreateFormProps {
+  nameRef: React.Ref<HTMLInputElement>;
   onClose: () => void;
 }
 
-export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
+export function TodoCreateForm({ nameRef, onClose }: TodoCreateFormProps) {
   const createTodo = useMutation("todos.create");
   const userEmail = useUserEmail();
   const users = useQuery("users.list", {});
@@ -40,21 +39,7 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
   const userTouchedAssigneeRef = useRef(false);
 
   useEffect(() => {
-    if (isOpen) {
-      setFormData({
-        name: "",
-        remarks: "",
-        reminder: "",
-        assigneeId: "",
-        priority: TodoPriority.URGENT,
-      });
-      userTouchedAssigneeRef.current = false;
-      setError(null);
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen || !users || !userEmail) return;
+    if (!users || !userEmail) return;
     if (userTouchedAssigneeRef.current) return;
     const selfUser = users.find((u) => u.normalizedEmail === userEmail);
     if (selfUser) {
@@ -64,7 +49,7 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
           : { ...prev, assigneeId: selfUser._id }
       );
     }
-  }, [isOpen, users, userEmail]);
+  }, [users, userEmail]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,9 +88,24 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
   };
 
   return (
-    <Dialog isOpen={isOpen} onClose={onClose} title="新增任務">
-      <form onSubmit={handleSubmit} className="space-y-4 min-w-0">
+    <form
+      aria-label="新增任務"
+      onSubmit={handleSubmit}
+      onKeyDown={(event) => {
+        if (
+          event.key === "Escape" &&
+          !isSubmitting &&
+          !event.nativeEvent.isComposing
+        ) {
+          onClose();
+        }
+      }}
+      className="card"
+    >
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Input
+          ref={nameRef}
+          autoFocus
           label="任務名稱 *"
           value={formData.name}
           onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -185,9 +185,7 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
           disabled={isSubmitting}
         />
 
-        {error && <p className="text-sm text-error animate-fade-in">{error}</p>}
-
-        <div className="flex justify-end gap-3 pt-2">
+        <div className="flex items-end justify-end gap-3">
           <Button
             type="button"
             variant="ghost"
@@ -204,7 +202,12 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
             建立任務
           </Button>
         </div>
-      </form>
-    </Dialog>
+      </div>
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-error">
+          {error}
+        </p>
+      )}
+    </form>
   );
 }
