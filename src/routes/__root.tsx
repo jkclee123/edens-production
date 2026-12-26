@@ -19,7 +19,7 @@ export const Route = createRootRoute({
       { title: "Eden's Production" },
       {
         name: "viewport",
-        content: "width=device-width, initial-scale=1, viewport-fit=cover",
+        content: "width=device-width, initial-scale=1",
       },
       { name: "theme-color", content: "#5D1EDA" },
       { name: "description", content: "Production management for Eden's crew" },
@@ -27,7 +27,7 @@ export const Route = createRootRoute({
       { name: "apple-mobile-web-app-capable", content: "yes" },
       {
         name: "apple-mobile-web-app-status-bar-style",
-        content: "black-translucent",
+        content: "default",
       },
       { name: "format-detection", content: "telephone=no" },
     ],

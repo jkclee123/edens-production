@@ -114,7 +114,14 @@ test("built Worker serves protected routes and broadcasts after authenticated wr
   const headers = { Cookie: session.headers.get("cookie"), Origin: baseURL };
   const page = await get("/todo", { headers });
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /待辦事項/);
+  const html = await page.text();
+  assert.match(html, /待辦事項/);
+  // Let Safari reserve the home indicator area outside the app viewport.
+  assert.doesNotMatch(html, /<meta[^>]*viewport-fit=cover/i);
+  assert.match(
+    html,
+    /<meta[^>]*name="apple-mobile-web-app-status-bar-style"[^>]*content="default"/i
+  );
   const post = (path, body, origin = baseURL) =>
     get(path, {
       method: "POST",
