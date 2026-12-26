@@ -15,9 +15,10 @@ import type { Doc } from "@/lib/types/data";
 interface TodoRowProps {
   todo: TodoWithMeta;
   users: Doc<"users">[];
+  onReminderFocusChange: (focused: boolean) => void;
 }
 
-export function TodoRow({ todo, users }: TodoRowProps) {
+export function TodoRow({ todo, users, onReminderFocusChange }: TodoRowProps) {
   const [isDeleted, setIsDeleted] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,15 +32,15 @@ export function TodoRow({ todo, users }: TodoRowProps) {
     !!currentUser && !!todo.assigneeId && currentUser._id === todo.assigneeId;
 
   const handleUpdate = useCallback(
-    async (updates: Parameters<typeof updateTodo>[0]) => {
+    async (updates: Parameters<typeof updateTodo>[0], blockRow = true) => {
       setError(null);
-      setIsUpdating(true);
+      if (blockRow) setIsUpdating(true);
       try {
         await updateTodo(updates);
       } catch (err) {
         setError(err instanceof Error ? err.message : "更新失敗");
       } finally {
-        setIsUpdating(false);
+        if (blockRow) setIsUpdating(false);
       }
     },
     [updateTodo]
@@ -180,8 +181,9 @@ export function TodoRow({ todo, users }: TodoRowProps) {
             value={todo.reminderDate}
             time={todo.reminderTime}
             onChange={(update) =>
-              handleUpdate({ id: todo._id, ...update })
+              handleUpdate({ id: todo._id, ...update }, false)
             }
+            onFocusChange={onReminderFocusChange}
             isToday={isToday}
             disabled={isUpdating}
           />

@@ -183,6 +183,26 @@ export function inputValueToReminderDate(value: string): number | undefined {
     : undefined;
 }
 
+export function reminderToDateTimeInputValue(
+  date: number | undefined,
+  time = DEFAULT_REMINDER_TIME
+): string {
+  return date === undefined ? "" : `${reminderDateToInputValue(date)}T${time}`;
+}
+
+export function dateTimeInputValueToReminder(value: string) {
+  const reminderDate = inputValueToReminderDate(value.slice(0, 10));
+  const reminderTime = value.slice(11);
+  if (
+    reminderDate === undefined ||
+    value[10] !== "T" ||
+    !reminderTimeSchema.safeParse(reminderTime).success
+  ) {
+    return undefined;
+  }
+  return { reminderDate, reminderTime };
+}
+
 export const statusGroupOrder = [TodoStatus.NOT_STARTED, TodoStatus.DONE];
 
 export function getStatusGroupLabel(status: string): string {

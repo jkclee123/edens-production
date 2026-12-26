@@ -2,59 +2,113 @@ import { describe, expect, mock, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DatePicker } from "@/components/todo/fields/DatePicker";
+import { ReminderDateInput } from "@/components/todo/fields/ReminderDateInput";
 import {
   createTodoSchema,
+  dateTimeInputValueToReminder,
   DEFAULT_REMINDER_TIME,
   formatReminderDate,
   inputValueToReminderDate,
   isReminderToday,
   reminderDateToInputValue,
+  reminderToDateTimeInputValue,
 } from "@/lib/types/todos";
 
 describe("Todo reminders", () => {
-  test("renders a native, date-only reminder field and one clear action", () => {
+  test("renders only the combined picker in the table reminder cell", () => {
     const props = {
       value: inputValueToReminderDate("2026-12-26"),
-      time: "11:45",
-      onChange: () => {},
+      time: "00:00",
+      onChange: async () => {},
+      onFocusChange: () => {},
     };
     const html = renderToStaticMarkup(createElement(DatePicker, props));
-    expect(html).toContain('type="date"');
-    expect(html).toContain('value="2026-12-26"');
-    expect(html).toContain('aria-label="編輯提醒日期"');
-    expect(html).toContain("12月26日");
-    expect(html.match(/<button\b/g)).toHaveLength(1);
-    expect(html).toContain(">清除</button>");
-    expect(html).not.toContain("11:45");
-    expect(html).not.toContain('type="time"');
+    expect(html.match(/<input\b/g)).toHaveLength(1);
+    expect(html).toContain('type="datetime-local"');
+    expect(html).toContain('step="60"');
+    expect(html).toContain('value="2026-12-26T00:00"');
+    expect(html).toContain('aria-label="編輯提醒（香港時間）"');
+    expect(html).toContain("12月26日</span>");
+    expect(html).toContain(">00:00</span>");
+    expect(html).not.toMatch(/<button\b|清除|✕|×/);
     expect(html).not.toContain("<dialog");
 
     const empty = renderToStaticMarkup(
       createElement(DatePicker, { ...props, value: undefined })
     );
-    expect(empty).toContain('aria-label="設定提醒日期"');
+    expect(empty).toContain('aria-label="設定提醒（香港時間）"');
+    expect(empty).toContain('value=""');
     expect(empty).not.toContain("<button");
+
+    const disabled = renderToStaticMarkup(
+      createElement(DatePicker, { ...props, disabled: true })
+    );
+    expect(disabled).toMatch(/<input\b[^>]*\bdisabled=""/);
+    expect(disabled).not.toContain("<button");
   });
 
-  test("preserves a saved time, defaults a new time, and clears the date", () => {
-    const value = inputValueToReminderDate("2026-12-26");
-    const time = "11:45";
-    const onChange = mock<Parameters<typeof DatePicker>[0]["onChange"]>();
-    const [existingInput, clear] = DatePicker({ value, time, onChange })
-      .props.children;
-    existingInput.props.onChange("2026-12-27");
-    clear.props.onClick();
+  test("uses the same field with a full date and time in the creation form", () => {
+    const html = renderToStaticMarkup(
+      createElement(ReminderDateInput, {
+        id: "reminder",
+        value: "2026-12-26T23:59",
+        onChange: () => {},
+      })
+    );
+    expect(html).toContain('id="reminder"');
+    expect(html).toContain('type="datetime-local"');
+    expect(html).toContain("2026年12月26日</span>");
+    expect(html).toContain(">23:59</span>");
+  });
 
-    const [emptyInput] = DatePicker({ value: undefined, time, onChange })
-      .props.children;
-    emptyInput.props.onChange("2026-12-27");
+  test("ignores incomplete native input and forwards valid edits and clears", () => {
+    const onChange = mock<(value: string) => void>();
+    const [input] = ReminderDateInput({ value: "", onChange }).props.children;
+    const change = (value: string, badInput = false) =>
+      input.props.onChange({ currentTarget: { value, validity: { badInput } } });
 
-    const reminderDate = Date.parse("2026-12-27T15:59:59.999Z");
+    change("", true);
+    change("2026-12-26T00:00");
+    change("2026-12-27T00:00");
+    change("2026-12-27T11:45");
+    change("");
+
     expect(onChange.mock.calls).toEqual([
-      [{ reminderDate, reminderTime: time }],
-      [{ reminderDate: null }],
-      [{ reminderDate, reminderTime: DEFAULT_REMINDER_TIME }],
+      ["2026-12-26T00:00"],
+      ["2026-12-27T00:00"],
+      ["2026-12-27T11:45"],
+      [""],
     ]);
+  });
+
+  test("round-trips Hong Kong dates and times independently", () => {
+    const date = Date.parse("2026-12-26T15:59:59.999Z");
+    expect(reminderToDateTimeInputValue(undefined, "11:45")).toBe("");
+    expect(reminderToDateTimeInputValue(date)).toBe("2026-12-26T07:00");
+    expect(reminderToDateTimeInputValue(date, "00:00")).toBe("2026-12-26T00:00");
+    expect(dateTimeInputValueToReminder("2026-12-26T00:00")).toEqual({
+      reminderDate: date,
+      reminderTime: "00:00",
+    });
+    expect(dateTimeInputValueToReminder("2026-12-26T11:45")).toEqual({
+      reminderDate: date,
+      reminderTime: "11:45",
+    });
+    expect(dateTimeInputValueToReminder("2026-12-27T11:45")).toEqual({
+      reminderDate: Date.parse("2026-12-27T15:59:59.999Z"),
+      reminderTime: "11:45",
+    });
+    for (const value of [
+      "",
+      "2026-12-26",
+      "2026-02-30T11:45",
+      "2026-12-26 11:45",
+      "2026-12-26T24:00",
+      "2026-12-26T11:45:00",
+      "2026-12-26T11:45Z",
+    ]) {
+      expect(dateTimeInputValueToReminder(value)).toBeUndefined();
+    }
   });
 
   test("uses the Hong Kong day for date input and display", () => {

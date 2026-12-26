@@ -1,9 +1,12 @@
 import type { InputHTMLAttributes } from "react";
-import { formatReminderDate, inputValueToReminderDate } from "@/lib/types/todos";
+import {
+  dateTimeInputValueToReminder,
+  formatReminderDate,
+} from "@/lib/types/todos";
 
 type ReminderDateInputProps = Pick<
   InputHTMLAttributes<HTMLInputElement>,
-  "id" | "aria-label" | "disabled"
+  "id" | "aria-label" | "disabled" | "onFocus" | "onBlur"
 > & {
   value: string;
   onChange: (value: string) => void;
@@ -18,21 +21,19 @@ export function ReminderDateInput({
   className = "",
   ...props
 }: ReminderDateInputProps) {
-  const date = formatReminderDate(inputValueToReminderDate(value));
+  const reminder = dateTimeInputValueToReminder(value);
+  const date = formatReminderDate(reminder?.reminderDate);
   const field = compact
     ? "min-h-8 rounded px-1 py-1.5"
     : "min-h-11 rounded-lg border border-border bg-surface px-3 py-2.5 text-base";
-  // Keep the native picker above the formatted label on touch screens and
-  // in narrow table cells. Give keyboard edits room to show the full year.
-  const placement = compact
-    ? `absolute inset-y-0 right-0 h-full opacity-0
-       pointer-fine:focus-visible:z-10 pointer-fine:focus-visible:min-w-36
-       pointer-fine:focus-visible:bg-surface pointer-fine:focus-visible:opacity-100
-       [&::-webkit-calendar-picker-indicator]:absolute
-       [&::-webkit-calendar-picker-indicator]:inset-0
-       [&::-webkit-calendar-picker-indicator]:size-full
-       [&::-webkit-calendar-picker-indicator]:opacity-0`
-    : "pointer-coarse:absolute pointer-coarse:inset-0 pointer-coarse:h-full pointer-coarse:opacity-0";
+  // Overlay the native control everywhere, with room for its keyboard editor.
+  const placement = `absolute inset-y-0 right-0 h-full opacity-0
+       pointer-fine:focus-visible:z-10 pointer-fine:focus-visible:bg-surface
+       pointer-fine:focus-visible:opacity-100
+       [&:not(:focus-visible)::-webkit-calendar-picker-indicator]:absolute
+       [&:not(:focus-visible)::-webkit-calendar-picker-indicator]:inset-0
+       [&:not(:focus-visible)::-webkit-calendar-picker-indicator]:size-full
+       ${compact ? "pointer-fine:focus-visible:min-w-56" : ""}`;
 
   return (
     <div
@@ -40,7 +41,8 @@ export function ReminderDateInput({
     >
       <input
         {...props}
-        type="date"
+        type="datetime-local"
+        step={60}
         value={value}
         onChange={({ currentTarget }) => {
           if (!currentTarget.validity.badInput) onChange(currentTarget.value);
@@ -49,9 +51,18 @@ export function ReminderDateInput({
       />
       <span
         aria-hidden="true"
-        className={`whitespace-nowrap ${compact ? "block" : "hidden pointer-coarse:block"} ${field}`}
+        className={`block whitespace-nowrap ${field}`}
       >
-        {date ? (compact ? date : `${value.slice(0, 4)}年${date}`) : "設定"}
+        {reminder ? (
+          <>
+            <span className={compact ? "block" : undefined}>
+              {compact ? date : `${value.slice(0, 4)}年${date}`}
+            </span>{" "}
+            <span className="tabular-nums">{reminder.reminderTime}</span>
+          </>
+        ) : (
+          "設定"
+        )}
       </span>
     </div>
   );

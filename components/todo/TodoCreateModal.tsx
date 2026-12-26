@@ -7,8 +7,7 @@ import {
   TodoStatus,
   TodoPriority,
   TodoPriorityLabels,
-  DEFAULT_REMINDER_TIME,
-  inputValueToReminderDate,
+  dateTimeInputValueToReminder,
 } from "@/lib/types/todos";
 import { ReminderDateInput } from "./fields/ReminderDateInput";
 
@@ -21,18 +20,18 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
   const createTodo = useMutation("todos.create");
   const userEmail = useUserEmail();
   const users = useQuery("users.list", {});
-  const reminderDateId = useId();
+  const reminderId = useId();
 
   const [formData, setFormData] = useState<{
     name: string;
     remarks: string;
-    reminderDate: string;
+    reminder: string;
     assigneeId: string;
     priority: TodoPriority | "";
   }>({
     name: "",
     remarks: "",
-    reminderDate: "",
+    reminder: "",
     assigneeId: "",
     priority: TodoPriority.URGENT,
   });
@@ -45,7 +44,7 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
       setFormData({
         name: "",
         remarks: "",
-        reminderDate: "",
+        reminder: "",
         assigneeId: "",
         priority: TodoPriority.URGENT,
       });
@@ -77,9 +76,9 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
       return;
     }
 
-    const reminderDate = inputValueToReminderDate(formData.reminderDate);
-    if (formData.reminderDate && reminderDate === undefined) {
-      setError("請輸入有效的提醒日期");
+    const reminder = dateTimeInputValueToReminder(formData.reminder);
+    if (formData.reminder && reminder === undefined) {
+      setError("請輸入有效的提醒日期和時間");
       return;
     }
 
@@ -89,9 +88,7 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
         name: trimmedName,
         status: TodoStatus.NOT_STARTED,
         remarks: formData.remarks.trim() || undefined,
-        ...(reminderDate === undefined
-          ? {}
-          : { reminderDate, reminderTime: DEFAULT_REMINDER_TIME }),
+        ...reminder,
         assigneeId: formData.assigneeId || undefined,
         priority: (formData.priority || undefined) as
           | TodoPriority
@@ -118,23 +115,25 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
 
         <div>
           <div className="mb-1.5 flex items-center justify-between text-sm font-medium">
-            <label htmlFor={reminderDateId}>提醒日期</label>
-            {formData.reminderDate && (
+            <label htmlFor={reminderId}>提醒（香港時間）</label>
+            {formData.reminder && (
               <button
                 type="button"
                 className="-my-1.5 rounded px-2 py-1.5 text-red-400 hover:bg-error/10"
                 disabled={isSubmitting}
-                onClick={() => setFormData({ ...formData, reminderDate: "" })}
+                onClick={() =>
+                  setFormData((previous) => ({ ...previous, reminder: "" }))
+                }
               >
                 清除
               </button>
             )}
           </div>
           <ReminderDateInput
-            id={reminderDateId}
-            value={formData.reminderDate}
-            onChange={(reminderDate) =>
-              setFormData({ ...formData, reminderDate })
+            id={reminderId}
+            value={formData.reminder}
+            onChange={(reminder) =>
+              setFormData((previous) => ({ ...previous, reminder }))
             }
             disabled={isSubmitting}
           />

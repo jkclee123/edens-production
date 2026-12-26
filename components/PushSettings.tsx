@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui";
-import { DEFAULT_REMINDER_TIME } from "@/lib/types/todos";
 import {
   disablePush,
   enablePush,
@@ -22,7 +21,7 @@ const options = [
   {
     kind: "todo",
     label: "待辦事項提醒",
-    description: `請在待辦事項清單設定提醒日期。預設於香港時間 ${DEFAULT_REMINDER_TIME} 發送提醒。`,
+    description: "請在待辦事項清單設定提醒日期及時間（香港時間）。",
   },
   {
     kind: "cdf",
