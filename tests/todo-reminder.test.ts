@@ -15,7 +15,7 @@ import {
 } from "@/lib/types/todos";
 
 describe("Todo reminders", () => {
-  test("renders only the combined picker in the table reminder cell", () => {
+  test("shows a clear cross only for a set reminder in the table", () => {
     const props = {
       value: inputValueToReminderDate("2026-12-26"),
       time: "00:00",
@@ -27,16 +27,19 @@ describe("Todo reminders", () => {
     expect(html).toContain('type="datetime-local"');
     expect(html).toContain('step="60"');
     expect(html).toContain('value="2026-12-26T00:00"');
-    expect(html).toContain('aria-label="編輯提醒（香港時間）"');
+    expect(html).toContain('aria-label="編輯提醒"');
     expect(html).toContain("12月26日</span>");
     expect(html).toContain(">00:00</span>");
-    expect(html).not.toMatch(/<button\b|清除|✕|×/);
+    expect(html.match(/<button\b/g)).toHaveLength(1);
+    expect(html).toContain('aria-label="清除提醒"');
+    expect(html).toContain(">✕</button>");
+    expect(html).not.toContain("香港時間");
     expect(html).not.toContain("<dialog");
 
     const empty = renderToStaticMarkup(
       createElement(DatePicker, { ...props, value: undefined })
     );
-    expect(empty).toContain('aria-label="設定提醒（香港時間）"');
+    expect(empty).toContain('aria-label="設定提醒"');
     expect(empty).toContain('value=""');
     expect(empty).not.toContain("<button");
 
@@ -44,7 +47,7 @@ describe("Todo reminders", () => {
       createElement(DatePicker, { ...props, disabled: true })
     );
     expect(disabled).toMatch(/<input\b[^>]*\bdisabled=""/);
-    expect(disabled).not.toContain("<button");
+    expect(disabled).toMatch(/<button\b[^>]*\bdisabled=""/);
   });
 
   test("uses the same field with a full date and time in the creation form", () => {

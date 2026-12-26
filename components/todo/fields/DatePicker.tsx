@@ -48,21 +48,35 @@ export function DatePicker({
   };
 
   return (
-    <ReminderDateInput
-      value={dateTime}
-      onChange={updateReminder}
-      onFocus={() => onFocusChange(true)}
-      onBlur={() => onFocusChange(false)}
-      disabled={disabled}
-      aria-label={dateTime ? "編輯提醒（香港時間）" : "設定提醒（香港時間）"}
-      compact
-      className={`text-xs ${
-        isToday
-          ? "bg-warning/20 font-bold text-warning"
-          : dateTime
-            ? "text-foreground/80"
-            : "text-text-muted"
-      }`}
-    />
+    <div className="flex items-center">
+      <ReminderDateInput
+        value={dateTime}
+        onChange={updateReminder}
+        onFocus={() => onFocusChange(true)}
+        onBlur={() => onFocusChange(false)}
+        disabled={disabled}
+        aria-label={dateTime ? "編輯提醒" : "設定提醒"}
+        compact
+        className={`text-xs ${
+          isToday
+            ? "bg-warning/20 font-bold text-warning"
+            : dateTime
+              ? "text-foreground/80"
+              : "text-text-muted"
+        }`}
+      />
+      {dateTime && (
+        <button
+          type="button"
+          onClick={() => updateReminder("")}
+          disabled={disabled}
+          className="flex h-8 w-6 shrink-0 items-center justify-center rounded text-sm text-text-muted transition-colors hover:text-error focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+          title="清除提醒"
+          aria-label="清除提醒"
+        >
+          ✕
+        </button>
+      )}
+    </div>
   );
 }

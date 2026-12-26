@@ -115,7 +115,7 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
 
         <div>
           <div className="mb-1.5 flex items-center justify-between text-sm font-medium">
-            <label htmlFor={reminderId}>提醒（香港時間）</label>
+            <label htmlFor={reminderId}>提醒</label>
             {formData.reminder && (
               <button
                 type="button"

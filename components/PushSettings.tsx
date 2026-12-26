@@ -21,7 +21,7 @@ const options = [
   {
     kind: "todo",
     label: "待辦事項提醒",
-    description: "請在待辦事項清單設定提醒日期及時間（香港時間）。",
+    description: "請在待辦事項清單設定提醒日期及時間。",
   },
   {
     kind: "cdf",
