@@ -29,7 +29,7 @@ export function Nav() {
     <nav
       data-page-swipe-nav
       aria-label="主要導覽"
-      className="crew-navigation group fixed inset-x-0 max-lg:bottom-[env(safe-area-inset-bottom,0px)] z-20 bg-surface/85 pl-safe pr-safe lg:pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-md lg:inset-y-0 lg:right-auto lg:box-content lg:w-crew-rail lg:overflow-x-hidden lg:overflow-y-auto lg:bg-surface lg:pr-0 lg:pt-safe lg:backdrop-blur-none lg:hover:w-[200px] lg:has-[:focus-visible]:w-[200px] motion-safe:lg:transition-[width] motion-safe:lg:duration-300"
+      className="crew-navigation group fixed inset-x-0 max-lg:bottom-[env(safe-area-inset-bottom,0px)] z-20 bg-surface/85 pl-safe pr-safe lg:pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-md lg:inset-y-0 lg:right-auto lg:box-content lg:w-crew-rail lg:overflow-x-hidden lg:overflow-y-auto lg:bg-background lg:pr-0 lg:pt-safe lg:backdrop-blur-none lg:hover:w-[200px] lg:has-[:focus-visible]:w-[200px] motion-safe:lg:transition-[width] motion-safe:lg:duration-300"
     >
       <div className="relative h-crew-bottom-nav border-t border-border lg:flex lg:h-auto lg:min-h-full lg:border-t-0">
         {activeIndex !== -1 && (
