@@ -3,9 +3,11 @@ import { expect, mock, test } from "bun:test";
 import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { handleCrew, isCrewEmailAllowed } from "../server/crew";
 
-const migration = await Bun.file(
-  new URL("../migrations/0001_crew.sql", import.meta.url)
-).text();
+const migrations = await Promise.all(
+  ["0001_crew.sql", "0003_push.sql", "0006_todo_reminders.sql"].map((name) =>
+    Bun.file(new URL(`../migrations/${name}`, import.meta.url)).text()
+  )
+);
 const alice = "Alice@example.com";
 const bob = "bob@example.com";
 
@@ -19,7 +21,7 @@ type PhotoUpload = { storageId: string };
 
 function fixture() {
   const sqlite = new Database(":memory:");
-  sqlite.exec(migration);
+  for (const migration of migrations) sqlite.exec(migration);
   function prepare(sql: string, bindings: SQLQueryBindings[] = []) {
     const query = sqlite.query(sql);
     return {
@@ -384,6 +386,70 @@ test("todo lists preserve task sorting, filters, legacy statuses, and optional f
     (await app.request<TodoList>("todos.list", { assigneeId: bobId })).total
   ).toBe(1);
   expect((await app.post("todos.create", { name: "  " })).status).toBe(400);
+});
+
+test("Todo reminders validate date and time together and sort by Hong Kong day and time", async () => {
+  const app = fixture();
+  await app.profiles();
+  const midnight = Date.parse("2026-12-11T16:00:00Z");
+  const create = (name: string, reminderDate: number, reminderTime?: string) =>
+    app.request<string>("todos.create", {
+      name,
+      reminderDate,
+      reminderTime,
+      priority: "URGENT",
+    });
+  const later = await create("Later", midnight, "21:05");
+  const legacy = await create("Legacy", midnight + 60_000);
+  const earlier = await create("Earlier", midnight + 120_000, "06:59");
+  const yesterday = await create("Yesterday", midnight - 1, "23:59");
+  const get = (id: string) => app.request("todos.getById", { id });
+  const update = (fields: object) =>
+    app.post("todos.update", { id: later, ...fields });
+
+  expect(await get(legacy)).toMatchObject({ reminderTime: "07:00" });
+  expect(await get(later)).toMatchObject({
+    reminderDate: midnight,
+    reminderTime: "21:05",
+  });
+  const list = await app.request<TodoList>("todos.list");
+  expect(list.groups.NOT_STARTED.map(({ _id }) => _id)).toEqual([
+    yesterday,
+    earlier,
+    legacy,
+    later,
+  ]);
+
+  for (const reminderTime of [700, null, "7:00", "24:00", "12:60", "12:00\n"]) {
+    expect(
+      (await update({ reminderDate: midnight, reminderTime })).status
+    ).toBe(400);
+  }
+  expect(
+    (await app.post("todos.create", { name: "No date", reminderTime: "00:00" }))
+      .status
+  ).toBe(400);
+  expect((await update({ reminderTime: "00:00" })).status).toBe(400);
+  expect(
+    (await update({ reminderDate: null, reminderTime: "00:00" })).status
+  ).toBe(400);
+  expect((await update({ remarks: "Updated" })).status).toBe(200);
+  expect(await get(later)).toMatchObject({ reminderTime: "21:05" });
+  expect(
+    (await update({ reminderDate: midnight, reminderTime: "00:00" })).status
+  ).toBe(200);
+  expect(await get(later)).toMatchObject({ reminderTime: "00:00" });
+  expect((await update({ reminderDate: midnight })).status).toBe(200);
+  expect(await get(later)).toMatchObject({ reminderTime: "07:00" });
+  expect(
+    (await update({ reminderDate: midnight, reminderTime: "23:59" })).status
+  ).toBe(200);
+  expect((await update({ reminderDate: null })).status).toBe(200);
+  expect(await get(later)).not.toHaveProperty("reminderDate");
+  expect(await get(later)).not.toHaveProperty("reminderTime");
+  expect(
+    app.sqlite.query("SELECT reminderTime FROM todos WHERE _id = ?").get(later)
+  ).toEqual({ reminderTime: null });
 });
 
 test("photos require authenticated upload, ownership to attach, and an active reference to serve", async () => {

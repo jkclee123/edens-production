@@ -19,11 +19,18 @@ import {
 
 const statuses = ["NOT_STARTED", "IN_PROGRESS", "REVIEW", "DONE"] as const;
 const priorities = ["CRITICAL", "URGENT", "MEDIUM_URGENT", "LOW"] as const;
+const defaultReminderTime = "07:00";
+const hourMs = 60 * 60 * 1000;
 const fields = z.object({
   name: z.string(),
   status: z.enum(statuses).optional(),
   remarks: z.string().optional(),
   reminderDate: z.number().finite().nullable().optional(),
+  reminderTime: z
+    .string()
+    .length(5)
+    .regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/)
+    .optional(),
   priority: z.enum([...priorities, ""]).optional(),
   assigneeId: z.string().optional(),
 });
@@ -37,6 +44,7 @@ interface TodoRow {
   assigneeId: string | null;
   priority: (typeof priorities)[number] | null;
   reminderDate: number | null;
+  reminderTime: string | null;
   createdAt: number;
   photoId: string | null;
 }
@@ -49,11 +57,23 @@ const selectTodos = `
 
 function enrich(todo: TodoRow) {
   return {
-    ...doc(todo),
+    ...doc({ ...todo, reminderTime: effectiveReminderTime(todo) }),
     canEdit: true,
     canDelete: true,
     photoUrl: todo.photoId === null ? null : photoUrl(todo.photoId),
   };
+}
+
+function effectiveReminderTime(todo: TodoRow) {
+  return todo.reminderDate === null
+    ? null
+    : (todo.reminderTime ?? defaultReminderTime);
+}
+
+function reminderDay(date: number | null) {
+  return date === null
+    ? Infinity
+    : Math.floor((date + 8 * hourMs) / (24 * hourMs));
 }
 
 function priorityRank(priority: TodoRow["priority"]) {
@@ -66,7 +86,12 @@ async function taskFields(ctx: CrewContext, args: Fields) {
     result.name = trimmed(args.name, "Task name cannot be empty");
   if (args.status !== undefined) result.status = args.status;
   if (args.remarks !== undefined) result.remarks = args.remarks.trim() || null;
-  if (args.reminderDate !== undefined) result.reminderDate = args.reminderDate;
+  if (args.reminderTime !== undefined && args.reminderDate == null)
+    throw new CrewError(400, "Reminder time requires a reminder date");
+  if (args.reminderDate !== undefined) {
+    result.reminderDate = args.reminderDate;
+    result.reminderTime = args.reminderTime ?? null;
+  }
   if (args.priority !== undefined) result.priority = args.priority || null;
   if (args.assigneeId !== undefined) {
     const user = args.assigneeId
@@ -114,6 +139,10 @@ export const todos = {
         return (
           mine ||
           priorityRank(a.priority) - priorityRank(b.priority) ||
+          reminderDay(a.reminderDate) - reminderDay(b.reminderDate) ||
+          (effectiveReminderTime(a) ?? "").localeCompare(
+            effectiveReminderTime(b) ?? ""
+          ) ||
           (a.reminderDate ?? Infinity) - (b.reminderDate ?? Infinity) ||
           b.createdAt - a.createdAt
         );

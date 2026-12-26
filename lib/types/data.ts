@@ -41,6 +41,7 @@ interface Fields {
     remarks?: string;
     photoId?: string;
     reminderDate?: number;
+    reminderTime?: string;
     priority?: TodoPriority;
     assigneeId?: Id<"users">;
     assigneeName?: string;
@@ -87,6 +88,7 @@ type TodoFields = {
   status?: TodoStatus;
   assigneeId?: string;
   reminderDate?: number | null;
+  reminderTime?: string;
 };
 export interface Mutations {
   "users.updateName": { name: string };

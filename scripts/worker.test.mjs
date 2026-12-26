@@ -1,16 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createECDH, randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
 import { betterAuth } from "better-auth/minimal";
 import { testUtils } from "better-auth/plugins";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { drizzle } from "drizzle-orm/d1";
+import { generateVAPIDKeys } from "web-push";
 import * as schema from "../server/auth-schema.ts";
 
 test("built Worker serves protected routes and broadcasts after authenticated writes", async (t) => {
   const baseURL = "https://crew.example";
   const secret = crypto.randomUUID() + crypto.randomUUID();
+  const vapid = generateVAPIDKeys();
+  const pushDeliveries = [];
   const config = JSON.parse(readFileSync("dist/server/wrangler.json", "utf8"));
   const files = [
     "index.js",
@@ -28,6 +32,20 @@ test("built Worker serves protected routes and broadcasts after authenticated wr
     enableDevRegistry: false,
     workers: [
       {
+        dev: {
+          outboundService: {
+            type: "fetcher",
+            async handler(request) {
+              pushDeliveries.push({
+                url: request.url,
+                method: request.method,
+                encoding: request.headers.get("content-encoding"),
+                size: (await request.arrayBuffer()).byteLength,
+              });
+              return new Response(null, { status: 201 });
+            },
+          },
+        },
         config: {
           name: "edens-test",
           manifest: { mainModule: "index.js", modules },
@@ -45,6 +63,12 @@ test("built Worker serves protected routes and broadcasts after authenticated wr
             BETTER_AUTH_SECRET: { type: "text", value: secret },
             AUTH_GOOGLE_ID: { type: "text", value: "mock" },
             AUTH_GOOGLE_SECRET: { type: "text", value: "mock" },
+            WEB_PUSH_SUBJECT: {
+              type: "text",
+              value: "mailto:push@example.org",
+            },
+            WEB_PUSH_PUBLIC_KEY: { type: "text", value: vapid.publicKey },
+            WEB_PUSH_PRIVATE_KEY: { type: "text", value: vapid.privateKey },
           },
           exports: {
             CrewEvents: { type: "durable-object", storage: "sqlite" },
@@ -158,15 +182,21 @@ test("built Worker serves protected routes and broadcasts after authenticated wr
       { once: true }
     );
   });
+  const reminderDate = Date.parse("2026-12-25T15:59:59.999Z");
   const saved = await post(create, {
     name: "Worker smoke test",
     userEmail: "other@example.org",
+    assigneeId: "profile",
+    reminderDate,
+    reminderTime: "21:05",
   });
   assert.equal(saved.status, 200);
   assert.equal(await signal, "changed");
   socket.close();
   const list = await (await post("/api/data/todos.list", {})).json();
   assert.equal(list.groups.NOT_STARTED[0].createdByUserId, "profile");
+  assert.equal(list.groups.NOT_STARTED[0].reminderDate, reminderDate);
+  assert.equal(list.groups.NOT_STARTED[0].reminderTime, "21:05");
   for (const path of [
     "/inventory",
     "/notice",
@@ -228,33 +258,75 @@ test("built Worker serves protected routes and broadcasts after authenticated wr
   const push = await post("/api/push", { operation: "pushSettings" });
   assert.equal(push.status, 200);
   assert.deepEqual(await push.json(), {
-    publicKey: null,
+    publicKey: vapid.publicKey,
     todo: false,
-    todoTime: "07:00",
     cdf: false,
   });
   const endpoint = "https://fcm.googleapis.com/fcm/send/device";
-  await db
-    .prepare(
-      "INSERT INTO push_subscriptions (email, endpoint, p256dh, auth_key, todo_enabled) VALUES (?, ?, 'test', 'test', 1)"
-    )
-    .bind(email, endpoint)
-    .run();
-  const timeChange = { operation: "pushTodoTime", endpoint, todoTime: "21:05" };
-  const anonymousChange = await get("/api/push", {
-    method: "POST",
-    headers: { Origin: baseURL, "Content-Type": "application/json" },
-    body: JSON.stringify(timeChange),
-  });
-  assert.equal(anonymousChange.status, 401);
-  const changed = await post("/api/push", timeChange);
-  assert.equal(changed.status, 200);
-  assert.deepEqual(await changed.json(), { ok: true });
+  assert.equal(
+    (
+      await post("/api/push", {
+        operation: "pushSubscribe",
+        kind: "todo",
+        subscription: {
+          endpoint,
+          keys: {
+            auth: randomBytes(16).toString("base64url"),
+            p256dh: createECDH("prime256v1")
+              .generateKeys()
+              .toString("base64url"),
+          },
+        },
+      })
+    ).status,
+    200
+  );
   const deviceSettings = await post("/api/push", {
     operation: "pushSettings",
     endpoint,
   });
-  assert.equal((await deviceSettings.json()).todoTime, "21:05");
+  assert.deepEqual(await deviceSettings.json(), {
+    publicKey: vapid.publicKey,
+    todo: true,
+    cdf: false,
+  });
+  const update = "/api/data/todos.update";
+  assert.equal(
+    (await post(update, { id, reminderDate, reminderTime: "21:06" })).status,
+    200
+  );
+  assert.equal(
+    (await (await post("/api/data/todos.getById", { id })).json()).reminderTime,
+    "21:06"
+  );
+  const tick = (utc) =>
+    worker.scheduled({ cron: "* * * * *", scheduledTime: Date.parse(utc) });
+  await tick("2026-12-25T13:05:00Z");
+  assert.equal(pushDeliveries.length, 0);
+  await tick("2026-12-25T13:06:00Z");
+  await tick("2026-12-25T13:06:00Z");
+  assert.equal(pushDeliveries.length, 1);
+  const [delivery] = pushDeliveries;
+  assert.equal(delivery.url, endpoint);
+  assert.equal(delivery.method, "POST");
+  assert.equal(delivery.encoding, "aes128gcm");
+  assert.ok(delivery.size > 0);
+  const countClaims = () =>
+    db.prepare("SELECT COUNT(*) AS total FROM push_todo_claims").first("total");
+  const dailyCleanup = (utc) =>
+    worker.scheduled({ cron: "0 23 * * *", scheduledTime: Date.parse(utc) });
+  await dailyCleanup("2026-12-25T23:00:00Z");
+  assert.equal(await countClaims(), 1);
+  await dailyCleanup("2027-01-01T23:00:00Z");
+  assert.equal(await countClaims(), 0);
+  assert.equal((await post(update, { id, reminderDate: null })).status, 200);
+  assert.deepEqual(
+    await db
+      .prepare("SELECT reminderDate, reminderTime FROM todos WHERE _id = ?")
+      .bind(id)
+      .first(),
+    { reminderDate: null, reminderTime: null }
+  );
   await db.prepare("DELETE FROM crewEmails").run();
   assert.equal((await post("/api/data/todos.list", {})).status, 401);
 });

@@ -7,6 +7,7 @@ import {
   TodoStatus,
   TodoPriority,
   TodoPriorityLabels,
+  DEFAULT_REMINDER_TIME,
   inputValueToReminderDate,
 } from "@/lib/types/todos";
 
@@ -24,12 +25,14 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
     name: string;
     remarks: string;
     reminderDate: string;
+    reminderTime: string;
     assigneeId: string;
     priority: TodoPriority | "";
   }>({
     name: "",
     remarks: "",
     reminderDate: "",
+    reminderTime: DEFAULT_REMINDER_TIME,
     assigneeId: "",
     priority: TodoPriority.URGENT,
   });
@@ -43,6 +46,7 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
         name: "",
         remarks: "",
         reminderDate: "",
+        reminderTime: DEFAULT_REMINDER_TIME,
         assigneeId: "",
         priority: TodoPriority.URGENT,
       });
@@ -74,13 +78,21 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
       return;
     }
 
+    const reminderDate = inputValueToReminderDate(formData.reminderDate);
+    if (formData.reminderDate && reminderDate === undefined) {
+      setError("請輸入有效的提醒日期");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       await createTodo({
         name: trimmedName,
         status: TodoStatus.NOT_STARTED,
         remarks: formData.remarks.trim() || undefined,
-        reminderDate: inputValueToReminderDate(formData.reminderDate),
+        ...(reminderDate === undefined
+          ? {}
+          : { reminderDate, reminderTime: formData.reminderTime }),
         assigneeId: formData.assigneeId || undefined,
         priority: (formData.priority || undefined) as
           | TodoPriority
@@ -113,8 +125,23 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
             setFormData({ ...formData, reminderDate: e.target.value })
           }
           disabled={isSubmitting}
-          className="scheme-dark"
+          className="scheme-dark max-sm:text-base"
         />
+
+        {formData.reminderDate && (
+          <Input
+            label="提醒時間（香港時間）"
+            type="time"
+            step={60}
+            value={formData.reminderTime}
+            onChange={(e) =>
+              setFormData({ ...formData, reminderTime: e.target.value })
+            }
+            disabled={isSubmitting}
+            required
+            className="scheme-dark max-sm:text-base"
+          />
+        )}
 
         <Input
           label="備註"

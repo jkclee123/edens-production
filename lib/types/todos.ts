@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Doc } from "@/lib/types/data";
+import type { Doc } from "@/lib/types/data";
 
 // ============================================================
 // Enums
@@ -108,14 +108,27 @@ export const todoRemarks = z
   .max(2000, "Remarks are too long")
   .optional();
 
-export const createTodoSchema = z.object({
-  name: todoName,
-  status: z.nativeEnum(TodoStatus).optional(),
-  remarks: todoRemarks,
-  reminderDate: z.number().optional(),
-  assigneeId: z.string().optional(),
-  priority: z.nativeEnum(TodoPriority).optional(),
-});
+export const DEFAULT_REMINDER_TIME = "07:00";
+const reminderTimeSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+
+export const createTodoSchema = z
+  .object({
+    name: todoName,
+    status: z.nativeEnum(TodoStatus).optional(),
+    remarks: todoRemarks,
+    reminderDate: z.number().optional(),
+    reminderTime: reminderTimeSchema.optional(),
+    assigneeId: z.string().optional(),
+    priority: z.nativeEnum(TodoPriority).optional(),
+  })
+  .refine(
+    ({ reminderDate, reminderTime }) =>
+      reminderTime === undefined || reminderDate !== undefined,
+    {
+      path: ["reminderTime"],
+      message: "Reminder time requires a reminder date",
+    }
+  );
 
 export type CreateTodoInput = z.infer<typeof createTodoSchema>;
 
@@ -123,37 +136,51 @@ export type CreateTodoInput = z.infer<typeof createTodoSchema>;
 // Helpers
 // ============================================================
 
-export function isReminderToday(timestamp: number | undefined): boolean {
-  if (!timestamp) return false;
-  const now = new Date();
-  const date = new Date(timestamp);
+const reminderTimeZone = "Asia/Hong_Kong";
+const reminderInputFormatter = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: reminderTimeZone,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+const reminderDisplayFormatter = new Intl.DateTimeFormat("zh-HK", {
+  timeZone: reminderTimeZone,
+  month: "short",
+  day: "numeric",
+});
+
+export function isReminderToday(
+  timestamp: number | undefined,
+  now = Date.now()
+): boolean {
   return (
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate()
+    timestamp !== undefined &&
+    reminderDateToInputValue(timestamp) === reminderDateToInputValue(now)
   );
 }
 
 export function formatReminderDate(timestamp: number | undefined): string {
-  if (!timestamp) return "";
-  return new Date(timestamp).toLocaleDateString("zh-HK", {
-    month: "short",
-    day: "numeric",
-  });
+  return timestamp === undefined
+    ? ""
+    : reminderDisplayFormatter.format(timestamp);
 }
 
-export function reminderDateToInputValue(timestamp: number | undefined): string {
-  if (!timestamp) return "";
-  const date = new Date(timestamp);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+export function reminderDateToInputValue(
+  timestamp: number | undefined
+): string {
+  return timestamp === undefined
+    ? ""
+    : reminderInputFormatter.format(timestamp);
 }
 
 export function inputValueToReminderDate(value: string): number | undefined {
-  if (!value) return undefined;
-  return new Date(`${value}T23:59:59.999`).getTime();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  // The Worker schedules reminders by calendar day at UTC+08:00.
+  const timestamp = Date.parse(`${value}T23:59:59.999+08:00`);
+  return Number.isFinite(timestamp) &&
+    reminderDateToInputValue(timestamp) === value
+    ? timestamp
+    : undefined;
 }
 
 export const statusGroupOrder = [TodoStatus.NOT_STARTED, TodoStatus.DONE];

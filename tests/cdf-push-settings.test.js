@@ -4,7 +4,6 @@ import {
   disablePushOnLogout,
   enablePush,
   loadPushSettings,
-  saveTodoTime,
   supportsPush,
 } from "../lib/cdf/push-settings";
 
@@ -35,7 +34,7 @@ function load() {
 }
 
 beforeEach(() => {
-  state = { todo: false, cdf: false, publicKey, todoTime: "07:00" };
+  state = { todo: false, cdf: false, publicKey };
   requests = [];
   subscription = {
     endpoint,
@@ -71,10 +70,6 @@ beforeEach(() => {
     expect(options.cache).toBe("no-store");
     const body = JSON.parse(options.body);
     requests.push(body);
-    if (body.operation === "pushTodoTime") {
-      state.todoTime = body.todoTime;
-      return Response.json({ ok: true });
-    }
     if (body.operation === "pushSubscribe") state[body.kind] = true;
     if (body.operation === "pushUnsubscribe") {
       if (body.kind) state[body.kind] = false;
@@ -135,58 +130,6 @@ test("enables a second reminder on the same subscription and unsubscribes after 
   await disablePush(todo.device, "cdf", subscription);
   expect(subscription.unsubscribe).toHaveBeenCalledTimes(1);
   expect(notification.close).toHaveBeenCalledTimes(1);
-});
-
-test("loads the device reminder time and saves any minute on the existing endpoint", async () => {
-  expect((await load()).todoTime).toBe("07:00");
-  state.todo = true;
-  state.todoTime = "12:34";
-  manager.getSubscription.mockResolvedValue(subscription);
-  const settings = await load();
-  expect(settings.todoTime).toBe("12:34");
-
-  await saveTodoTime(settings.subscription, "23:59");
-  expect(requests.at(-1)).toEqual({
-    operation: "pushTodoTime",
-    endpoint,
-    todoTime: "23:59",
-  });
-  expect((await load()).todoTime).toBe("23:59");
-  await saveTodoTime(settings.subscription, "00:00");
-  expect((await load()).todoTime).toBe("00:00");
-  expect(manager.subscribe).not.toHaveBeenCalled();
-  expect(subscription.unsubscribe).not.toHaveBeenCalled();
-});
-
-test("defaults older settings and rejects invalid times without a request", async () => {
-  delete state.todoTime;
-  expect((await load()).todoTime).toBe("07:00");
-  for (const time of ["", "7:00", "24:00", "07:60", "07:00\n"]) {
-    await expect(saveTodoTime(subscription, time)).rejects.toThrow();
-  }
-  expect(requests).toEqual([{ operation: "pushSettings" }]);
-});
-
-test("reports a failed save and allows a later edit", async () => {
-  globalThis.fetch.mockResolvedValueOnce(
-    Response.json({ error: "無法儲存" }, { status: 503 })
-  );
-  await expect(saveTodoTime(subscription, "09:15")).rejects.toThrow("無法儲存");
-  expect((await load()).todoTime).toBe("07:00");
-  await saveTodoTime(subscription, "08:45");
-  expect((await load()).todoTime).toBe("08:45");
-});
-
-test("logout waits for a pending time update before removing the subscription", async () => {
-  manager.getSubscription.mockResolvedValue(subscription);
-  const saved = Promise.withResolvers();
-  globalThis.fetch.mockReturnValueOnce(saved.promise);
-  const updating = saveTodoTime(subscription, "09:15");
-  const logout = disablePushOnLogout();
-  expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-  saved.resolve(Response.json({ ok: true }));
-  await Promise.all([updating, logout]);
-  expect(requests).toEqual([{ operation: "pushUnsubscribe", endpoint }]);
 });
 
 test("discards subscriptions missing from the current account, even without VAPID setup", async () => {

@@ -1,7 +1,4 @@
-import type {
-  D1Database,
-  D1PreparedStatement,
-} from "@cloudflare/workers-types";
+import type { D1Database } from "@cloudflare/workers-types";
 import { generateRequestDetails } from "web-push";
 import { z } from "zod";
 import { CDF_OWNER_EMAIL } from "../../lib/cdf/editor";
@@ -22,11 +19,9 @@ type Device = {
   p256dh: string;
   auth_key: string;
   todo_enabled: number;
-  todo_time: string;
   cdf_enabled: number;
 };
 
-const defaultTodoTime = "07:00";
 const endpointField = z.string().max(4096);
 const kindField = z.enum(["todo", "cdf"]);
 const authKey = /^[A-Za-z0-9_-]{22}$/;
@@ -52,14 +47,6 @@ const operationSchema = z.discriminatedUnion("operation", [
     operation: z.literal("pushUnsubscribe"),
     endpoint: endpointField,
     kind: kindField.optional(),
-  }),
-  z.object({
-    operation: z.literal("pushTodoTime"),
-    endpoint: endpointField,
-    todoTime: z
-      .string()
-      .length(5)
-      .regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/),
   }),
   z.object({ operation: z.literal("pushTest"), endpoint: endpointField }),
 ]);
@@ -194,7 +181,7 @@ async function deliver(
         ([name, value]): [string, string] => [name, String(value)]
       ),
       body: details.body ? new Uint8Array(details.body) : undefined,
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(5000),
     });
     await response.body?.cancel().catch(() => undefined);
@@ -245,7 +232,6 @@ export async function handlePush(
     return json({
       publicKey: config?.vapidDetails.publicKey ?? null,
       todo: device?.todo_enabled === 1,
-      todoTime: device?.todo_time ?? defaultTodoTime,
       cdf: isOwner && device?.cdf_enabled === 1,
     });
   }
@@ -312,19 +298,6 @@ export async function handlePush(
     });
   }
 
-  if (operation.operation === "pushTodoTime") {
-    const result = await env.DB.prepare(
-      `UPDATE push_subscriptions SET todo_time = ?
-       WHERE email = ? AND endpoint = ? AND todo_enabled = 1`
-    )
-      .bind(operation.todoTime, actor, endpoint)
-      .run();
-    if (result.meta.changes === 0) {
-      return error("此裝置尚未開啟待辦事項提醒。", 404);
-    }
-    return json({ ok: true });
-  }
-
   const device = await lookup(env.DB, actor, endpoint);
   if (!device || !(device.todo_enabled || (isOwner && device.cdf_enabled))) {
     return error("此裝置尚未開啟推播提醒。", 404);
@@ -371,24 +344,49 @@ export async function scheduledPush(
 
   const { date, time, start, end } = hongKongDay(scheduledTime);
   const db = env.DB;
-  let claim: D1PreparedStatement;
+  let devices: Device[];
   let message: { title: string; body: string; path: string };
+  // Claim before sending since a timed-out provider request may already have been accepted.
   if (cron === "* * * * *") {
-    claim = db
-      .prepare(
-        `UPDATE push_subscriptions SET last_todo_reminder_date = ?
-       WHERE todo_enabled = 1 AND todo_time = ?
-       AND (last_todo_reminder_date IS NULL OR last_todo_reminder_date < ?)
-       AND EXISTS (SELECT 1 FROM crewEmails WHERE normalizedEmail = push_subscriptions.email)
-       AND EXISTS (
-         SELECT 1 FROM users JOIN todos ON todos.assigneeId = users._id
-         WHERE users.normalizedEmail = push_subscriptions.email
-           AND todos.isActive = 1 AND todos.status <> 'DONE'
-           AND todos.reminderDate >= ? AND todos.reminderDate < ?
-       )
-       RETURNING *`
-      )
-      .bind(date, time, date, start, end);
+    // Honor the previous Worker's daily claim at the legacy device time.
+    const token = crypto.randomUUID();
+    const [, claimed] = await db.batch<Device>([
+      db
+        .prepare(
+          `INSERT INTO push_todo_claims (subscription_id, scheduled_minute, token)
+         SELECT id, ?, ? FROM push_subscriptions
+         WHERE todo_enabled = 1
+           AND (last_todo_reminder_date IS NOT ? OR todo_time <> ?)
+           AND email IN (
+             SELECT users.normalizedEmail
+             FROM todos
+             JOIN users ON users._id = todos.assigneeId
+             JOIN crewEmails ON crewEmails.normalizedEmail = users.normalizedEmail
+             WHERE todos.isActive = 1 AND todos.status <> 'DONE'
+               AND todos.assigneeId IS NOT NULL
+               AND COALESCE(todos.reminderTime, '07:00') = ?
+               AND todos.reminderDate >= ? AND todos.reminderDate < ?
+           )
+         ON CONFLICT (subscription_id, scheduled_minute) DO NOTHING`
+        )
+        .bind(
+          Math.floor(scheduledTime / 60_000),
+          token,
+          date,
+          time,
+          time,
+          start,
+          end
+        ),
+      db
+        .prepare(
+          `SELECT subscription.* FROM push_todo_claims AS claim
+         JOIN push_subscriptions AS subscription ON subscription.id = claim.subscription_id
+         WHERE claim.token = ?`
+        )
+        .bind(token),
+    ]);
+    devices = claimed.results;
     message = {
       title: "待辦事項提醒",
       body: "你有待辦事項需要在今天跟進。",
@@ -397,7 +395,7 @@ export async function scheduledPush(
   } else {
     const count = await countIncomplete(db, date);
     if (count === 0) return;
-    claim = db
+    const claim = await db
       .prepare(
         `UPDATE push_subscriptions SET last_cdf_reminder_date = ?
        WHERE cdf_enabled = 1 AND email = ?
@@ -405,7 +403,9 @@ export async function scheduledPush(
        AND EXISTS (SELECT 1 FROM crewEmails WHERE normalizedEmail = push_subscriptions.email)
        RETURNING *`
       )
-      .bind(date, CDF_OWNER_EMAIL, date);
+      .bind(date, CDF_OWNER_EMAIL, date)
+      .all<Device>();
+    devices = claim.results;
     message = {
       title: "CDF 點名提醒",
       body: `今日有 ${count} 堂課尚未完成點名。`,
@@ -413,11 +413,9 @@ export async function scheduledPush(
     };
   }
 
-  // Claim before sending since a timed-out provider request may already have been accepted.
-  const { results } = await claim.all<Device>();
-  for (let index = 0; index < results.length; index += 6) {
+  for (let index = 0; index < devices.length; index += 6) {
     await Promise.all(
-      results
+      devices
         .slice(index, index + 6)
         .map((device) =>
           deliver(

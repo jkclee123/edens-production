@@ -174,12 +174,13 @@ export function TodoRow({ todo, users }: TodoRowProps) {
           </select>
         </td>
 
-        {/* Reminder Date */}
+        {/* Reminder */}
         <td className="px-1 py-1.5">
           <DatePicker
             value={todo.reminderDate}
-            onChange={(value) =>
-              handleUpdate({ id: todo._id, reminderDate: value })
+            time={todo.reminderTime}
+            onChange={(update) =>
+              handleUpdate({ id: todo._id, ...update })
             }
             isToday={isToday}
             disabled={isUpdating}

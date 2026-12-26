@@ -106,6 +106,13 @@ export default {
   scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (event.cron === "0 23 * * *") {
       ctx.waitUntil(cleanExpiredUploads(env, event.scheduledTime));
+      // Keep a week of deduplication history for late and repeated cron events.
+      const cutoff = Math.floor(event.scheduledTime / 60_000) - 7 * 24 * 60;
+      ctx.waitUntil(
+        env.DB.prepare("DELETE FROM push_todo_claims WHERE scheduled_minute < ?")
+          .bind(cutoff)
+          .run()
+      );
     } else {
       ctx.waitUntil(scheduledPush(event.cron, env, event.scheduledTime));
     }

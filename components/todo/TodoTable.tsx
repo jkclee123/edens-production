@@ -33,7 +33,7 @@ export function TodoTable({ todos }: TodoTableProps) {
             <th className="px-1.5 py-2 text-center whitespace-nowrap">狀態</th>
             <th className="px-1 py-2 whitespace-nowrap">優先</th>
             <th className="px-1 py-2 whitespace-nowrap">負責人</th>
-            <th className="px-1 py-2">提醒日期</th>
+            <th className="px-1 py-2">提醒</th>
             <th className="px-1 py-2"></th>
           </tr>
         </thead>

@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui";
 import {
   disablePush,
   enablePush,
   loadPushSettings,
-  saveTodoTime,
   supportsPush,
   type PushKind,
 } from "@/lib/cdf/push-settings";
@@ -22,7 +21,7 @@ const options = [
   {
     kind: "todo",
     label: "待辦事項提醒",
-    description: "每天提醒你跟進當天的待辦事項。",
+    description: "請在待辦事項清單設定提醒日期及時間（香港時間）。",
   },
   {
     kind: "cdf",
@@ -46,14 +45,11 @@ function requestError(error: unknown, fallback: string) {
 
 export function PushSettings({ isOwner }: { isOwner: boolean }) {
   const titleId = useId();
-  const timeId = useId();
   const [state, setState] = useState<State>({ kind: "loading" });
   const [refresh, setRefresh] = useState(0);
-  const [action, setAction] = useState<PushKind | "time" | null>(null);
+  const [action, setAction] = useState<PushKind | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [editedTime, setEditedTime] = useState<string | null>(null);
-  const timeSave = useRef<{ next: string } | null>(null);
 
   useEffect(() => {
     if (!supportsPush()) {
@@ -78,7 +74,6 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
   }, [refresh]);
 
   function reload() {
-    setEditedTime(null);
     setState({ kind: "loading" });
     setRefresh((value) => value + 1);
   }
@@ -108,49 +103,6 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
       reload();
       setAction(null);
     }
-  }
-
-  async function changeTodoTime(value: string) {
-    if (state.kind !== "ready" || !state.settings.subscription) return;
-    setEditedTime(value);
-    if (!value) return;
-    if (timeSave.current) {
-      timeSave.current.next = value;
-      return;
-    }
-    if (value === state.settings.todoTime) {
-      setEditedTime(null);
-      return;
-    }
-
-    const { subscription, todoTime } = state.settings;
-    const pending = { next: value };
-    timeSave.current = pending;
-    setAction("time");
-    setError("");
-    setNotice("");
-    let savedTime = todoTime;
-    let attempted: string;
-    // Serialize saves and keep the newest edit made while a request is in flight.
-    do {
-      attempted = pending.next;
-      try {
-        await saveTodoTime(subscription, attempted);
-        savedTime = attempted;
-        if (attempted === pending.next) setNotice("已儲存此裝置的提醒時間。");
-      } catch (failure) {
-        if (attempted === pending.next)
-          setError(requestError(failure, "無法儲存提醒時間，請稍後再試。"));
-      }
-    } while (attempted !== pending.next);
-
-    setState({
-      kind: "ready",
-      settings: { ...state.settings, todoTime: savedTime },
-    });
-    setEditedTime((current) => (current === attempted ? null : current));
-    timeSave.current = null;
-    setAction(null);
   }
 
   const denied = state.kind === "ready" && permissionDenied();
@@ -207,38 +159,6 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
                   >
                     {description}
                   </p>
-                  {kind === "todo" && enabled && (
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5">
-                      <label
-                        htmlFor={timeId}
-                        className="text-sm text-foreground"
-                      >
-                        提醒時間（香港時間）
-                      </label>
-                      <input
-                        id={timeId}
-                        type="time"
-                        step={60}
-                        value={editedTime ?? state.settings.todoTime}
-                        disabled={
-                          denied ||
-                          !state.settings.subscription ||
-                          (action !== null && action !== "time")
-                        }
-                        onChange={(event) =>
-                          void changeTodoTime(event.currentTarget.value)
-                        }
-                        onBlur={() =>
-                          setEditedTime((current) =>
-                            current === ""
-                              ? (timeSave.current?.next ?? null)
-                              : current
-                          )
-                        }
-                        className="min-h-10 rounded-lg border border-border bg-surface px-3 text-base text-foreground scheme-dark disabled:opacity-60"
-                      />
-                    </div>
-                  )}
                 </div>
               );
             })}
@@ -252,9 +172,9 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
           {error || deniedNotice}
         </p>
       )}
-      {(action === "time" || notice) && (
+      {notice && (
         <p role="status" className="text-sm text-foreground">
-          {action === "time" ? "正在儲存提醒時間…" : notice}
+          {notice}
         </p>
       )}
       {(state.kind === "error" || denied) && (

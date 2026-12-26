@@ -50,17 +50,17 @@ Recurring lessons skip Hong Kong festival and substitute holidays, including fes
 
 ## Notifications
 
-Enable reminders in Account Settings on each device. Choose a daily Todo reminder time in Hong Kong time, which defaults to 07:00 for existing and new subscriptions. On iPhone or iPad, add the site to the Home Screen in Safari and launch it there. The device can receive Todo reminders and, for the allowlisted owner, CDF attendance reminders independently. Signing out unsubscribes the device. The service worker caches only the public offline page. Push messages omit task and student names.
+Enable reminders in Account Settings on each device. Set the reminder date and Hong Kong time on each Todo. Todos with a reminder date and no saved time use 07:00. On iPhone or iPad, add the site to the Home Screen in Safari and launch it there. The device can receive Todo reminders and, for the allowlisted owner, CDF attendance reminders independently. Signing out unsubscribes the device. The service worker caches only the public offline page. Push messages omit task and student names.
 
 Configure `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY` and `WEB_PUSH_SUBJECT` in the Worker. Use a contact URL or mailto address for the subject. Generate a fresh key pair for a new environment with `bun x web-push generate-vapid-keys`. Keep the original production pair if retaining existing subscriptions on the same origin. An authenticated `pushTest` request to `/api/push` can verify push delivery to an enabled endpoint for the signed-in account before switching schedules.
 
 | Hong Kong time | Worker cron in UTC | Recipients |
 | --- | --- | --- |
-| Daily at each device’s selected time (default 07:00) | `* * * * *` | Assignees with active, unfinished tasks due for a reminder today |
+| At each Todo’s reminder date and time (default 07:00) | `* * * * *` | Assignees with active, unfinished tasks due for a reminder that minute |
 | Weekdays 19:30 | `30 11 * * MON-FRI` | Owner when attendance is incomplete |
 | Weekends 15:30 | `30 7 * * SAT,SUN` | Owner when attendance is incomplete |
 
-D1 claims each device and reminder type once per Hong Kong date before delivery. A provider timeout may still mean the push arrived, so the job does not retry that claim. A 404 or 410 removes the expired subscription.
+D1 claims one Todo push per device per scheduled minute, even when several tasks are due together. CDF reminders use one claim per device per Hong Kong date. A provider timeout may still mean the push arrived, so the job does not retry that claim. A 404 or 410 removes the expired subscription.
 
 ## Cloudflare environments
 
