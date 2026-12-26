@@ -10,6 +10,7 @@ import {
   DEFAULT_REMINDER_TIME,
   inputValueToReminderDate,
 } from "@/lib/types/todos";
+import { ReminderDateInput } from "./fields/ReminderDateInput";
 
 interface TodoCreateModalProps {
   isOpen: boolean;
@@ -26,14 +27,12 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
     name: string;
     remarks: string;
     reminderDate: string;
-    reminderTime: string;
     assigneeId: string;
     priority: TodoPriority | "";
   }>({
     name: "",
     remarks: "",
     reminderDate: "",
-    reminderTime: DEFAULT_REMINDER_TIME,
     assigneeId: "",
     priority: TodoPriority.URGENT,
   });
@@ -47,7 +46,6 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
         name: "",
         remarks: "",
         reminderDate: "",
-        reminderTime: DEFAULT_REMINDER_TIME,
         assigneeId: "",
         priority: TodoPriority.URGENT,
       });
@@ -93,7 +91,7 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
         remarks: formData.remarks.trim() || undefined,
         ...(reminderDate === undefined
           ? {}
-          : { reminderDate, reminderTime: formData.reminderTime }),
+          : { reminderDate, reminderTime: DEFAULT_REMINDER_TIME }),
         assigneeId: formData.assigneeId || undefined,
         priority: (formData.priority || undefined) as
           | TodoPriority
@@ -126,44 +124,21 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
                 type="button"
                 className="-my-1.5 rounded px-2 py-1.5 text-red-400 hover:bg-error/10"
                 disabled={isSubmitting}
-                onClick={() =>
-                  setFormData({
-                    ...formData,
-                    reminderDate: "",
-                    reminderTime: DEFAULT_REMINDER_TIME,
-                  })
-                }
+                onClick={() => setFormData({ ...formData, reminderDate: "" })}
               >
-                清除提醒
+                清除
               </button>
             )}
           </div>
-          <Input
+          <ReminderDateInput
             id={reminderDateId}
-            type="date"
             value={formData.reminderDate}
-            onChange={(e) =>
-              setFormData({ ...formData, reminderDate: e.target.value })
+            onChange={(reminderDate) =>
+              setFormData({ ...formData, reminderDate })
             }
             disabled={isSubmitting}
-            className="min-h-11 min-w-0 max-w-full scheme-dark max-sm:appearance-none max-sm:text-base"
           />
         </div>
-
-        {formData.reminderDate && (
-          <Input
-            label="提醒時間（香港時間）"
-            type="time"
-            step={60}
-            value={formData.reminderTime}
-            onChange={(e) =>
-              setFormData({ ...formData, reminderTime: e.target.value })
-            }
-            disabled={isSubmitting}
-            required
-            className="min-h-11 min-w-0 max-w-full scheme-dark max-sm:appearance-none max-sm:text-base"
-          />
-        )}
 
         <Input
           label="備註"

@@ -14,6 +14,7 @@ import { AppShell } from "../components/AppShell";
 import { Nav } from "../components/Nav";
 import { CdfWorkspace } from "../components/cdf/workspace";
 import { SessionContext } from "../lib/session";
+import { Route as SettingsRoute } from "../src/routes/_crew.settings.profile";
 
 const destinations = [
   ["/inventory", "庫存"],
@@ -65,6 +66,21 @@ async function renderNavigation(
     })
   );
 }
+
+test("the header keeps the logo and sign-out is available in settings", async () => {
+  const Settings = SettingsRoute.options.component;
+  assert.ok(Settings);
+  const html = await renderNavigation(
+    "/settings/profile",
+    undefined,
+    createElement(AppShell, { children: createElement(Settings) })
+  );
+  const header = html.match(/<header\b.*?<\/header>/)?.[0] ?? "";
+  assert.match(header, /href="\/todo".*<img\b/);
+  assert.doesNotMatch(header, /<button\b|\/settings\/profile/);
+  assert.match(html, /<h1[^>]*>設定<\/h1>/);
+  assert.match(html, /<button\b[^>]*>.*登出<\/button>/);
+});
 
 test("CDF tabs keep their icons while the page loads", async () => {
   const html = await renderNavigation(

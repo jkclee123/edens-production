@@ -1,14 +1,33 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useSession } from "@/lib/session";
+import { LogOut } from "lucide-react";
+import { signOut, useSession } from "@/lib/session";
 import { useQuery, useMutation } from "@/lib/data";
 import { PushSettings } from "@/components/PushSettings";
 import { CdfTeacherAssignments } from "@/components/settings/CdfTeacherAssignments";
 import { Loading } from "@/components/Loading";
 import { Input, Button, DailyVerseDivider } from "@/components/ui";
 
-function ProfilePage() {
+function SettingsPage() {
+  return (
+    <div className="max-w-7xl mx-auto space-y-6">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl md:text-3xl font-bold text-foreground font-display tracking-tight">
+          設定
+        </h1>
+        <Button type="button" variant="ghost" onClick={() => void signOut()}>
+          <LogOut className="size-4" aria-hidden="true" />
+          登出
+        </Button>
+      </div>
+      <DailyVerseDivider />
+      <ProfileSettings />
+    </div>
+  );
+}
+
+function ProfileSettings() {
   const { data: session, status } = useSession();
   const user = useQuery("users.getCurrent", {});
   const updateName = useMutation("users.updateName");
@@ -93,22 +112,15 @@ function ProfilePage() {
   if (!user) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[50vh]">
-        <h1 className="text-2xl font-bold text-foreground mb-4">
+        <p className="text-2xl font-bold text-foreground mb-4">
           Not Signed In
-        </h1>
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl md:text-3xl font-bold text-foreground font-display tracking-tight">
-          帳戶
-        </h1>
-      </div>
-      <DailyVerseDivider />
-
+    <>
       <div className="bg-surface-elevated border border-border rounded-lg p-6">
         <div className="space-y-6">
           {/* Name field with edit/save pattern */}
@@ -190,10 +202,10 @@ function ProfilePage() {
       </div>
       <PushSettings isOwner={!!session?.isCdfOwner} />
       {session?.isCdfOwner && <CdfTeacherAssignments />}
-    </div>
+    </>
   );
 }
 
 export const Route = createFileRoute("/_crew/settings/profile")({
-  component: ProfilePage,
+  component: SettingsPage,
 });

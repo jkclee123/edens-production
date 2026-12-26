@@ -1,22 +1,12 @@
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import {
   CatchBoundary,
   Link,
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import { CircleUserRound, LogOut, UserRound } from "lucide-react";
 import { usePathname } from "@/lib/navigation";
-import { signOut, useSession } from "@/lib/session";
-import { useQuery } from "@/lib/data";
+import { useSession } from "@/lib/session";
 import { Nav, navItems } from "./Nav";
 import { Loading, LoadingPage } from "./Loading";
 import { usePageSwipe } from "./usePageSwipe";
@@ -97,12 +87,7 @@ interface AppShellProps {
 }
 
 export function AppShell({ children }: AppShellProps) {
-  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const { data: session, status } = useSession();
-  const accountRef = useRef<HTMLDivElement>(null);
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
-  const currentUser = useQuery("users.getCurrent", {});
   const ready = status !== "loading" && Boolean(session);
   const enteringCdf = useRouterState({
     select: ({ isLoading, location, resolvedLocation }) =>
@@ -111,24 +96,7 @@ export function AppShell({ children }: AppShellProps) {
       resolvedLocation?.pathname.split("/")[1] !== "cdf",
   });
   usePreloadNeighbors(ready);
-  const { pageRef, preview, surfaceProps } = usePageSwipe(
-    ready,
-    isUserMenuOpen
-  );
-
-  useEffect(() => {
-    if (!isUserMenuOpen) return;
-
-    function handleOutsidePointer(event: PointerEvent) {
-      if (!accountRef.current?.contains(event.target as Node)) {
-        setIsUserMenuOpen(false);
-      }
-    }
-
-    document.addEventListener("pointerdown", handleOutsidePointer);
-    return () =>
-      document.removeEventListener("pointerdown", handleOutsidePointer);
-  }, [isUserMenuOpen]);
+  const { pageRef, preview, surfaceProps } = usePageSwipe(ready);
 
   if (status === "loading" || !session) {
     return <LoadingPage />;
@@ -139,10 +107,10 @@ export function AppShell({ children }: AppShellProps) {
       {...surfaceProps}
       className="flex h-dvh flex-col bg-background pt-safe max-lg:overflow-x-clip"
     >
-      <header className="pointer-events-none relative z-30 flex h-14 shrink-0 items-center justify-end pr-[max(1rem,env(safe-area-inset-right))]">
+      <header className="pointer-events-none relative z-30 flex h-14 shrink-0 justify-center">
         <Link
           to="/todo"
-          className="pointer-events-auto absolute left-1/2 h-full w-24 -translate-x-1/2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-light"
+          className="pointer-events-auto relative h-full w-24 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-light"
         >
           <img
             src={logo}
@@ -153,77 +121,6 @@ export function AppShell({ children }: AppShellProps) {
             className="pointer-events-none absolute top-1/2 size-24 -translate-y-1/2 object-contain"
           />
         </Link>
-
-        <div
-          ref={accountRef}
-          className="pointer-events-auto relative"
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) {
-              setIsUserMenuOpen(false);
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && isUserMenuOpen) {
-              setIsUserMenuOpen(false);
-              menuButtonRef.current?.focus();
-            }
-          }}
-        >
-          <button
-            ref={menuButtonRef}
-            type="button"
-            onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-            className="flex size-11 items-center justify-center rounded-lg text-text-muted hover:bg-surface-elevated hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-light motion-safe:transition-colors"
-            aria-label="帳戶選單"
-            aria-expanded={isUserMenuOpen}
-            aria-controls={menuId}
-          >
-            <CircleUserRound className="size-5" aria-hidden="true" />
-          </button>
-
-          <div
-            id={menuId}
-            hidden={!isUserMenuOpen}
-            className="absolute right-0 top-full mt-2 max-h-[calc(100dvh-4rem-env(safe-area-inset-top)-max(env(safe-area-inset-bottom),var(--crew-bottom-clearance,0px)))] w-56 max-w-[calc(100vw-2rem)] overflow-auto rounded-lg border border-border bg-surface-elevated p-2 shadow-lg motion-safe:animate-slide-down"
-          >
-            <div className="mb-2 border-b border-border px-3 py-2">
-              <p className="truncate text-sm font-medium text-foreground">
-                {currentUser?.name ?? session.user.name}
-              </p>
-              <p className="truncate text-xs text-text-muted">
-                {session.user.email}
-              </p>
-            </div>
-
-            <Link
-              to="/settings/profile"
-              onClick={() => {
-                setIsUserMenuOpen(false);
-                menuButtonRef.current?.focus();
-              }}
-              className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-foreground hover:bg-surface focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-light"
-            >
-              <UserRound
-                className="size-4 text-text-muted"
-                aria-hidden="true"
-              />
-              帳戶
-            </Link>
-
-            <button
-              type="button"
-              onClick={() => {
-                setIsUserMenuOpen(false);
-                menuButtonRef.current?.focus();
-                void signOut();
-              }}
-              className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-error hover:bg-surface focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-light"
-            >
-              <LogOut className="size-4" aria-hidden="true" />
-              登出
-            </button>
-          </div>
-        </div>
       </header>
 
       <Nav />

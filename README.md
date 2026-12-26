@@ -34,7 +34,7 @@ The route generator maintains `src/routeTree.gen.ts`. Add or change pages in `sr
 
 ## CDF administration
 
-Sign in as the CDF owner and open Account Settings (`/settings/profile`). Find the Eden account by name or email, choose a teacher, editor access, or no access from its dropdown, and save. Accounts appear after their first sign-in while on the crew allowlist. Each choice replaces the previous one. To move a teacher to another account, first unlink that teacher from the current account.
+Sign in as the CDF owner and open Settings (設定, `/settings/profile`). Find the Eden account by name or email, choose a teacher, editor access, or no access from its dropdown, and save. Accounts appear after their first sign-in while on the crew allowlist. Each choice replaces the previous one. To move a teacher to another account, first unlink that teacher from the current account.
 
 - **Teacher** gives the account access to one teacher’s timetable, profile, students, attendance, and teaching hours. The teacher can record or correct attendance for their own classes. When a substitute teaches a lesson, the substitute takes attendance.
 - **Editor** allows the account to view and edit all CDF records. Only the owner can change account access.
@@ -50,7 +50,7 @@ Recurring lessons skip Hong Kong festival and substitute holidays, including fes
 
 ## Notifications
 
-Enable reminders in Account Settings on each device. Set the reminder date and Hong Kong time on each Todo. Todos with a reminder date and no saved time use 07:00. On iPhone or iPad, add the site to the Home Screen in Safari and launch it there. The device can receive Todo reminders and, for the allowlisted owner, CDF attendance reminders independently. Signing out unsubscribes the device. The service worker caches only the public offline page. Push messages omit task and student names.
+Enable reminders in Settings (設定) on each device. Choose a reminder date on each Todo. New reminders default to 07:00 Hong Kong time. Changing the date keeps any previously saved time. On iPhone or iPad, add the site to the Home Screen in Safari and launch it there. The device can receive Todo reminders and, for the allowlisted owner, CDF attendance reminders independently. Signing out unsubscribes the device. The service worker caches only the public offline page. Push messages omit task and student names.
 
 Configure `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY` and `WEB_PUSH_SUBJECT` in the Worker. Use a contact URL or mailto address for the subject. Generate a fresh key pair for a new environment with `bun x web-push generate-vapid-keys`. Keep the original production pair if retaining existing subscriptions on the same origin. An authenticated `pushTest` request to `/api/push` can verify push delivery to an enabled endpoint for the signed-in account before switching schedules.
 

@@ -1,4 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DatePicker } from "@/components/todo/fields/DatePicker";
 import {
   createTodoSchema,
   DEFAULT_REMINDER_TIME,
@@ -9,6 +12,51 @@ import {
 } from "@/lib/types/todos";
 
 describe("Todo reminders", () => {
+  test("renders a native, date-only reminder field and one clear action", () => {
+    const props = {
+      value: inputValueToReminderDate("2026-12-26"),
+      time: "11:45",
+      onChange: () => {},
+    };
+    const html = renderToStaticMarkup(createElement(DatePicker, props));
+    expect(html).toContain('type="date"');
+    expect(html).toContain('value="2026-12-26"');
+    expect(html).toContain('aria-label="編輯提醒日期"');
+    expect(html).toContain("12月26日");
+    expect(html.match(/<button\b/g)).toHaveLength(1);
+    expect(html).toContain(">清除</button>");
+    expect(html).not.toContain("11:45");
+    expect(html).not.toContain('type="time"');
+    expect(html).not.toContain("<dialog");
+
+    const empty = renderToStaticMarkup(
+      createElement(DatePicker, { ...props, value: undefined })
+    );
+    expect(empty).toContain('aria-label="設定提醒日期"');
+    expect(empty).not.toContain("<button");
+  });
+
+  test("preserves a saved time, defaults a new time, and clears the date", () => {
+    const value = inputValueToReminderDate("2026-12-26");
+    const time = "11:45";
+    const onChange = mock<Parameters<typeof DatePicker>[0]["onChange"]>();
+    const [existingInput, clear] = DatePicker({ value, time, onChange })
+      .props.children;
+    existingInput.props.onChange("2026-12-27");
+    clear.props.onClick();
+
+    const [emptyInput] = DatePicker({ value: undefined, time, onChange })
+      .props.children;
+    emptyInput.props.onChange("2026-12-27");
+
+    const reminderDate = Date.parse("2026-12-27T15:59:59.999Z");
+    expect(onChange.mock.calls).toEqual([
+      [{ reminderDate, reminderTime: time }],
+      [{ reminderDate: null }],
+      [{ reminderDate, reminderTime: DEFAULT_REMINDER_TIME }],
+    ]);
+  });
+
   test("uses the Hong Kong day for date input and display", () => {
     const startOfDay = Date.parse("2026-12-25T16:00:00.000Z");
     const endOfDay = Date.parse("2026-12-26T15:59:59.999Z");

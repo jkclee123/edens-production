@@ -1,7 +1,5 @@
 import {
   useEffect,
-  useEffectEvent,
-  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
@@ -38,7 +36,7 @@ function translate(offset: number) {
   return `translate3d(${offset}px, 0, 0)`;
 }
 
-export function usePageSwipe(ready: boolean, accountMenuOpen: boolean) {
+export function usePageSwipe(ready: boolean) {
   const router = useRouter();
   const ref = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -46,14 +44,7 @@ export function usePageSwipe(ready: boolean, accountMenuOpen: boolean) {
     index: number;
     side: number;
   } | null>(null);
-  const abortRef = useRef<(() => void) | undefined>(undefined);
-  const blockTouchStart = useRef(false);
   const suppressClickUntil = useRef(-Infinity);
-  const isAccountMenuOpen = useEffectEvent(() => accountMenuOpen);
-
-  useLayoutEffect(() => {
-    if (accountMenuOpen) abortRef.current?.();
-  }, [accountMenuOpen]);
 
   useEffect(() => {
     const shell = ref.current;
@@ -154,12 +145,8 @@ export function usePageSwipe(ready: boolean, accountMenuOpen: boolean) {
         finish(0);
         return;
       }
-      const blocked = blockTouchStart.current;
-      blockTouchStart.current = false;
       suppressClickUntil.current = -Infinity;
       if (
-        blocked ||
-        isAccountMenuOpen() ||
         motion ||
         !mobile.matches ||
         router.state.status !== "idle" ||
@@ -244,7 +231,6 @@ export function usePageSwipe(ready: boolean, accountMenuOpen: boolean) {
         abort();
       }
     );
-    abortRef.current = abort;
     mobile.addEventListener("change", abort);
     reducedMotion.addEventListener("change", abort);
     // React's passive touchmove listener cannot claim a horizontal gesture.
@@ -257,7 +243,6 @@ export function usePageSwipe(ready: boolean, accountMenuOpen: boolean) {
     surface.addEventListener("touchcancel", cancel);
     return () => {
       unsubscribe();
-      abortRef.current = undefined;
       mobile.removeEventListener("change", abort);
       reducedMotion.removeEventListener("change", abort);
       document.removeEventListener("touchstart", start, true);
@@ -269,8 +254,6 @@ export function usePageSwipe(ready: boolean, accountMenuOpen: boolean) {
   }, [ready, router]);
 
   function onPointerDownCapture(event: PointerEvent<HTMLDivElement>) {
-    // The account menu can close on pointerdown before touchstart is delivered.
-    blockTouchStart.current = event.pointerType === "touch" && accountMenuOpen;
     if (event.pointerType !== "touch") suppressClickUntil.current = -Infinity;
   }
 
