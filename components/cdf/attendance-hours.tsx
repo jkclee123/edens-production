@@ -399,7 +399,9 @@ export function HoursPage({
     return { byTeacher, missing };
   }, [data, month]);
   const { teachers, total } = useMemo(() => {
-    const teachers = ordered.filter((teacher) => matches(teacher, search));
+    const teachers = ordered.filter(
+      (teacher) => teacher.active && matches(teacher, search)
+    );
     const total = teachers.reduce(
       (sum, teacher) => sum + (byTeacher.get(teacher.id)?.subtotal ?? 0),
       0

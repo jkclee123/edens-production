@@ -518,6 +518,30 @@ test("missing historical hours are flagged only on teaching days", () => {
   assert.doesNotMatch(note, /1月1日/);
 });
 
+test("teaching hours lists and totals only active teachers", () => {
+  const html = renderToStaticMarkup(
+    createElement(HoursPage, {
+      ...props,
+      canEdit: true,
+      data: {
+        ...data,
+        teachers: [
+          ...data.teachers,
+          { id: "T2", name: "Former Teacher", active: false },
+        ],
+        lessons: [],
+        historical_hours: [
+          { teacher_id: "T1", date: "2026-10-05", hours: 2 },
+          { teacher_id: "T2", date: "2026-10-05", hours: 3 },
+        ],
+      },
+    })
+  );
+  assert.match(html, /Teacher One/);
+  assert.doesNotMatch(html, /Former Teacher/);
+  assert.match(html, /全體教師合計 <strong[^>]*>2<\/strong>/);
+});
+
 test("teaching hours still displays the full selected month", () => {
   const html = renderToStaticMarkup(
     createElement(HoursPage, { ...props, month: "2027-01" })

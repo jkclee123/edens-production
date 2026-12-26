@@ -26,7 +26,6 @@ import type { Change, Data } from "@/lib/cdf/types";
 import { normalizeEmail } from "@/lib/normalizeEmail";
 import {
   attendanceLinkDate,
-  displayMonth,
   displaySaveError,
   displayWeek,
   monday,
@@ -415,9 +414,7 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
   const context =
     (section === "attendance" || section === "schedule") && week
       ? displayWeek(week)
-      : section === "hours" && month
-        ? displayMonth(month)
-        : "";
+      : "";
   const workspace =
     snapshot && today
       ? {
