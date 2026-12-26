@@ -1,18 +1,16 @@
-"use client";
 
 import { useEffect, useState } from "react";
-import { useQuery, useAction } from "convex/react";
-import { api } from "@/convex/_generated/api";
+import { useQuery, useMutation } from "@/lib/data";
 
-export function DailyVerseDivider() {
-  const verse = useQuery(api.dailyVerse.get);
-  const refreshVerse = useAction(api.dailyVerse.refreshVerse);
+export function DailyVerseDivider({ guest = false }: {guest?: boolean}) {
+  const verse = useQuery("dailyVerse.get");
+  const refreshVerse = useMutation("dailyVerse.refreshVerse");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [hasAttemptedRefresh, setHasAttemptedRefresh] = useState(false);
 
   // If no verse found for today, trigger a refresh
   useEffect(() => {
-    if (verse === null && !isRefreshing && !hasAttemptedRefresh) {
+    if (!guest && verse === null && !isRefreshing && !hasAttemptedRefresh) {
       setIsRefreshing(true);
       setHasAttemptedRefresh(true);
       refreshVerse({})
@@ -23,7 +21,7 @@ export function DailyVerseDivider() {
           setIsRefreshing(false);
         });
     }
-  }, [verse, refreshVerse, isRefreshing, hasAttemptedRefresh]);
+  }, [guest, verse, refreshVerse, isRefreshing, hasAttemptedRefresh]);
 
   const isLoading = verse === undefined || isRefreshing;
 

@@ -1,17 +1,11 @@
-"use client";
 
 import { useState, useCallback, useEffect, useRef, type ReactNode } from "react";
-import Link from "next/link";
-import Image from "next/image";
-import { useRouter } from "next/navigation";
-import { signOut, useSession } from "next-auth/react";
-import { useQuery } from "convex/react";
-import { api } from "@/convex/_generated/api";
+import { Link } from "@tanstack/react-router";
+import { signOut, useSession } from "@/lib/session";
+import { useQuery } from "@/lib/data";
 import { Nav } from "./Nav";
-import { signOutWithCdfPushCleanup } from "@/lib/cdf/push-settings";
-import { useUserEmail } from "@/lib/hooks/useUserEmail";
 import { LoadingPage } from "./Loading";
-import logo from "@/app/crew.png";
+import logo from "@/src/crew.png";
 
 interface AppShellProps {
   children: ReactNode;
@@ -20,19 +14,14 @@ interface AppShellProps {
 export function AppShell({ children }: AppShellProps) {
   const [isNavCollapsed, setIsNavCollapsed] = useState(true);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const router = useRouter();
-  const { data: session, status } = useSession({
-    required: true,
-    onUnauthenticated: () => router.replace("/login"),
-  });
+  const { data: session, status } = useSession();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   
-  // Fetch current user from Convex to get the updated display name
-  const userEmail = useUserEmail();
+  // Fetch current user from the server to get the updated display name
   const currentUser = useQuery(
-    api.users.getCurrent,
-    userEmail ? { userEmail } : "skip"
+    "users.getCurrent",
+    {}
   );
 
   // Close menu on Escape key
@@ -103,15 +92,15 @@ export function AppShell({ children }: AppShellProps) {
 
         {/* Center: Logo */}
         <Link
-          href="/todo"
+          to="/todo"
           className="absolute left-1/2 -translate-x-1/2 flex items-center gap-2"
         >
-          <Image
+          <img
             src={logo}
             alt="Eden's Production"
             width={96}
             height={96}
-            priority
+            fetchPriority="high"
             className="object-contain"
           />
         </Link>
@@ -175,7 +164,7 @@ export function AppShell({ children }: AppShellProps) {
                 )}
 
                 <Link
-                  href="/settings/profile"
+                  to="/settings/profile"
                   role="menuitem"
                   onClick={() => setIsUserMenuOpen(false)}
                   className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-foreground hover:bg-surface transition-colors focus:outline-none focus-visible:bg-surface focus-visible:ring-1 focus-visible:ring-accent"
@@ -201,10 +190,7 @@ export function AppShell({ children }: AppShellProps) {
                   role="menuitem"
                   onClick={() => {
                     setIsUserMenuOpen(false);
-                    const endSession = () => signOut({ callbackUrl: "/login" });
-                    void (session.isCdfOwner
-                      ? signOutWithCdfPushCleanup(endSession)
-                      : endSession());
+                    void signOut();
                   }}
                   className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-error hover:bg-surface transition-colors focus:outline-none focus-visible:bg-surface focus-visible:ring-1 focus-visible:ring-accent"
                 >

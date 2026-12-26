@@ -1,7 +1,10 @@
-import { expect, test } from "bun:test";
-import { convexTest } from "convex-test";
-import { internal } from "../convex/_generated/api";
-import schema from "../convex/schema";
+import { afterEach, expect, test } from "bun:test";
+import { openCdf } from "./cdf-d1-fixture";
+import { handleCdf } from "../server/cdf";
+
+const endpoint = "https://example.org/api/cdf";
+let fixture;
+afterEach(() => fixture?.sqlite.close());
 
 const owner = "jkclee123@gmail.com";
 const firstEmail = "first@example.org";
@@ -17,119 +20,86 @@ const teacherAccess = (teacherId) => ({ kind: "teacher", teacherId });
 const editorAccess = { kind: "editor" };
 const unlinked = { kind: "unlinked" };
 
-async function setup() {
-  const t = convexTest({
-    schema,
-    modules: {
-      "./_generated/api.js": () => import("../convex/_generated/api"),
-      "./cdf.ts": () => import("../convex/cdf"),
-      "./cdfAssignments.ts": () => import("../convex/cdfAssignments"),
-      "./cdfMigration.ts": () => import("../convex/cdfMigration"),
-      "./crewEmails.ts": () => import("../convex/crewEmails"),
-      "./http.ts": () => import("../convex/http"),
-    },
+function setup() {
+  const t = openCdf({
+    crew: [owner, firstEmail, secondEmail, noProfileEmail],
+    seed: { teachers },
   });
-  for (const email of [owner, firstEmail, secondEmail, noProfileEmail]) {
-    await t.mutation(internal.crewEmails.add, { email });
-  }
-  const users = await t.run(async (ctx) => {
-    const ids = [];
-    for (const normalizedEmail of [
-      firstEmail,
-      secondEmail,
-      removedEmail,
-      owner,
-    ]) {
-      ids.push(
-        await ctx.db.insert("users", {
-          email: normalizedEmail.toUpperCase(),
-          normalizedEmail,
-          name: normalizedEmail,
-          createdAt: 0,
-          lastSeenAt: 0,
-        })
-      );
-    }
-    return ids;
-  });
-  await t.mutation(internal.cdfMigration.seed, {
-    data: {
-      students: [],
-      teachers,
-      timetable: [],
-      lessons: [],
-      historical_attendance: [],
-      historical_hours: [],
-    },
-  });
-  const list = (email = owner) =>
-    t.query(internal.cdfAssignments.list, { email });
-  const update = (revision, userId, access) =>
-    t.mutation(internal.cdfAssignments.updateAccountAccess, {
-      email: owner,
-      revision,
-      userId,
-      access,
-    });
-  const removeCrew = async (email) => {
-    const member = (await t.query(internal.crewEmails.list, {})).find(
-      ({ normalizedEmail }) => normalizedEmail === email
+  fixture = t;
+  const users = [firstEmail, secondEmail, removedEmail, owner].map(
+    (normalizedEmail) =>
+      t.insert("users", {
+        email: normalizedEmail.toUpperCase(),
+        normalizedEmail,
+        name: normalizedEmail,
+        createdAt: 0,
+        lastSeenAt: 0,
+      })
+  );
+  const fetchList = (email = owner) =>
+    handleCdf(new Request(`${endpoint}?operation=assignments`), t.db, email);
+  const fetchUpdate = (revision, userId, access, email = owner) =>
+    handleCdf(
+      new Request(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          operation: "updateAccountAccess",
+          revision,
+          userId,
+          access,
+        }),
+      }),
+      t.db,
+      email
     );
-    await t.mutation(internal.crewEmails.remove, { id: member._id });
+  const fetchRead = (revision, email = firstEmail) => {
+    const query = revision
+      ? `?canEdit=false&revision=${encodeURIComponent(revision)}`
+      : "";
+    return handleCdf(new Request(endpoint + query), t.db, email);
   };
-  return { t, users, list, update, removeCrew };
+  const list = async (email) => (await fetchList(email)).json();
+  const update = async (...args) => (await fetchUpdate(...args)).json();
+  const read = async (...args) => {
+    const response = await fetchRead(...args);
+    return response.status === 204 ? null : response.json();
+  };
+  return { t, users, list, update, read, fetchList, fetchUpdate, fetchRead };
 }
 
-test("account access management requires the server key and the fixed owner on the crew", async () => {
-  const { t, users, list, update, removeCrew } = await setup();
-  const previousKey = process.env.CDF_SERVER_KEY;
-  const key = "assignment-test-key";
-  process.env.CDF_SERVER_KEY = key;
-  const request = (operation, email, bearer) =>
-    t.fetch("/cdf", {
-      method: "POST",
-      headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
-      body: JSON.stringify({
-        operation,
-        email,
-        revision: 2,
-        userId: users[1],
-        access: teacherAccess(teachers[0].id),
-      }),
-    });
-
-  try {
-    await update(1, users[0], editorAccess);
-    for (const operation of ["assignments", "updateAccountAccess"]) {
-      expect((await request(operation, owner)).status).toBe(403);
-      expect((await request(operation, firstEmail, key)).status).toBe(403);
-      expect((await request(operation, secondEmail, key)).status).toBe(403);
-      expect((await request(operation, removedEmail, key)).status).toBe(403);
-    }
-    const response = await request("assignments", owner.toUpperCase(), key);
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toContain("no-store");
-    expect((await response.json()).users.map(({ id }) => id)).toEqual([
-      users[0],
-      users[1],
-      users[3],
-    ]);
-    expect(await list()).toMatchObject({
-      revision: 2,
-      users: [
-        { id: users[0], canEdit: true, isOwner: false, teacherId: null },
-        { id: users[1], canEdit: false, isOwner: false, teacherId: null },
-        { id: users[3], canEdit: true, isOwner: true, teacherId: null },
-      ],
-      teachers,
-    });
-    await removeCrew(owner);
-    expect((await request("assignments", owner, key)).status).toBe(403);
-    expect((await request("updateAccountAccess", owner, key)).status).toBe(403);
-  } finally {
-    if (previousKey === undefined) delete process.env.CDF_SERVER_KEY;
-    else process.env.CDF_SERVER_KEY = previousKey;
+test("account access management requires the fixed owner on the crew", async () => {
+  const { t, users, list, update, fetchList, fetchUpdate } = setup();
+  await update(1, users[0], editorAccess);
+  for (const email of [firstEmail, secondEmail, removedEmail]) {
+    expect((await fetchList(email)).status).toBe(403);
+    expect(
+      (await fetchUpdate(2, users[1], teacherAccess(teachers[0].id), email))
+        .status
+    ).toBe(403);
   }
+  const response = await fetchList(owner.toUpperCase());
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  expect((await response.json()).users.map(({ id }) => id)).toEqual([
+    users[0],
+    users[1],
+    users[3],
+  ]);
+  expect(await list()).toMatchObject({
+    revision: 2,
+    users: [
+      { id: users[0], canEdit: true, isOwner: false, teacherId: null },
+      { id: users[1], canEdit: false, isOwner: false, teacherId: null },
+      { id: users[3], canEdit: true, isOwner: true, teacherId: null },
+    ],
+    teachers,
+  });
+  t.removeCrew(owner);
+  expect((await fetchList(owner)).status).toBe(403);
+  expect(
+    (await fetchUpdate(2, users[1], teacherAccess(teachers[0].id))).status
+  ).toBe(403);
 });
 
 test("switching account access preserves unique links, scope and revision history", async () => {
@@ -138,10 +108,10 @@ test("switching account access preserves unique links, scope and revision histor
     users: [firstUser, secondUser, removedUser, ownerUser],
     list,
     update,
-  } = await setup();
+    read,
+    fetchUpdate,
+  } = setup();
   const [firstTeacher, secondTeacher] = teachers.map(({ id }) => id);
-  const read = (revision, email = firstEmail) =>
-    t.query(internal.cdf.read, { email, previouslyEditable: false, revision });
 
   const before = await read();
   expect(before.data.teachers).toEqual([]);
@@ -154,9 +124,7 @@ test("switching account access preserves unique links, scope and revision histor
     [ownerUser, teacherAccess(firstTeacher)],
     [ownerUser, editorAccess],
   ]) {
-    await expect(update(1, user, access)).rejects.toThrow(
-      "CDF_INVALID_ASSIGNMENT"
-    );
+    expect((await fetchUpdate(1, user, access)).status).toBe(400);
   }
 
   expect(await update(1, firstUser, teacherAccess(firstTeacher))).toEqual({
@@ -168,25 +136,23 @@ test("switching account access preserves unique links, scope and revision histor
   const linked = await read(before.revision);
   expect(linked.data.teachers).toEqual([teachers[0]]);
   expect(await read(linked.revision)).toBeNull();
-  await expect(
-    update(2, secondUser, teacherAccess(firstTeacher))
-  ).rejects.toThrow("CDF_INVALID_ASSIGNMENT");
+  expect(
+    (await fetchUpdate(2, secondUser, teacherAccess(firstTeacher))).status
+  ).toBe(400);
 
   expect(await update(2, firstUser, teacherAccess(secondTeacher))).toEqual({
     revision: 3,
   });
   const moved = await read(linked.revision);
   expect(moved.data.teachers).toEqual([teachers[1]]);
-  await expect(update(2, secondUser, editorAccess)).rejects.toThrow(
-    "CDF_STALE_REVISION"
-  );
+  expect((await fetchUpdate(2, secondUser, editorAccess)).status).toBe(409);
   expect(await update(3, secondUser, teacherAccess(firstTeacher))).toEqual({
     revision: 4,
   });
 
-  await expect(
-    update(4, firstUser, teacherAccess(firstTeacher))
-  ).rejects.toThrow("CDF_INVALID_ASSIGNMENT");
+  expect(
+    (await fetchUpdate(4, firstUser, teacherAccess(firstTeacher))).status
+  ).toBe(400);
   expect((await read()).data.teachers).toEqual([teachers[1]]);
   expect(await update(4, firstUser, editorAccess)).toEqual({ revision: 5 });
   expect(await read(moved.revision)).toMatchObject({
@@ -215,9 +181,7 @@ test("switching account access preserves unique links, scope and revision histor
       { id: ownerUser, teacherId: null, canEdit: true },
     ],
   });
-  const audit = await t.run((ctx) =>
-    ctx.db.query("cdfAudit").withIndex("by_revision").collect()
-  );
+  const audit = t.audit();
   expect(
     audit
       .slice(-4)
@@ -248,22 +212,20 @@ test("legacy links from the owner or accounts outside the active account list ca
     users: [firstUser, secondUser],
     list,
     update,
-  } = await setup();
+  } = setup();
   const [firstTeacher, secondTeacher, formerTeacher] = teachers.map(
     ({ id }) => id
   );
-  await t.run(async (ctx) => {
-    for (const [teacherId, normalizedEmail] of [
-      [firstTeacher, owner],
-      [secondTeacher, removedEmail],
-      [formerTeacher, noProfileEmail],
-    ]) {
-      await ctx.db.insert("cdfTeacherAssignments", {
-        teacherId,
-        normalizedEmail,
-      });
-    }
-  });
+  for (const [teacherId, normalizedEmail] of [
+    [firstTeacher, owner],
+    [secondTeacher, removedEmail],
+    [formerTeacher, noProfileEmail],
+  ]) {
+    t.insert("cdfTeacherAssignments", {
+      teacherId,
+      normalizedEmail,
+    });
+  }
   expect((await list()).users.map(({ teacherId }) => teacherId)).toEqual([
     null,
     null,
@@ -283,9 +245,9 @@ test("legacy links from the owner or accounts outside the active account list ca
     formerTeacher,
     null,
   ]);
-  const links = await t.run((ctx) =>
-    ctx.db.query("cdfTeacherAssignments").collect()
-  );
+  const links = t.sqlite
+    .query("SELECT * FROM cdfTeacherAssignments ORDER BY normalizedEmail")
+    .all();
   expect(
     links.map(({ teacherId, normalizedEmail }) => [teacherId, normalizedEmail])
   ).toEqual([
@@ -299,14 +261,14 @@ test("removing and re-adding a crew member does not restore CDF editor access", 
     t,
     users: [firstUser],
     update,
-    removeCrew,
-  } = await setup();
-  const read = () => t.query(internal.cdf.read, { email: firstEmail });
+    read,
+    fetchRead,
+  } = setup();
   await update(1, firstUser, editorAccess);
   expect((await read()).canEdit).toBe(true);
-  await removeCrew(firstEmail);
-  await expect(read()).rejects.toThrow("CDF_FORBIDDEN");
-  await t.mutation(internal.crewEmails.add, { email: firstEmail });
+  t.removeCrew(firstEmail);
+  expect((await fetchRead()).status).toBe(403);
+  t.addCrew(firstEmail);
   expect(await read()).toMatchObject({
     canEdit: false,
     data: { teachers: [] },

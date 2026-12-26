@@ -1,13 +1,4 @@
-"use client";
-
-import { useSession } from "next-auth/react";
-
-/**
- * Get the current user's email from the NextAuth session
- * Used for passing to Convex mutations for user tracking
- */
+import { useSession } from "@/lib/session";
 export function useUserEmail() {
-  const { data: session } = useSession();
-  return session?.user?.email ?? undefined;
+  return useSession().data?.user.email;
 }
-

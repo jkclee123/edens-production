@@ -1,4 +1,3 @@
-"use client";
 
 import { TodoFilters } from "@/lib/types/todos";
 

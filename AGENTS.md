@@ -1,11 +1,7 @@
-# Production deployments
+# Cloudflare deployment
 
-Pushing to `main` triggers a Vercel production build for `edens-production`.
-The build command is configured in the Vercel project settings and runs
-`bun x convex deploy --cmd 'bun run build'`. A successful build deploys both
-the Next.js app and the Convex backend.
+Use Bun 1.5.0 and Node 24. Run `bun run check` to build, typecheck and exercise the Worker, D1, R2 and CDF tests. Use local bindings for development.
 
-After pushing, check the Vercel deployment for the pushed commit. Verify that
-its status is **Ready** and its build logs show `Deployed Convex functions`.
-Skip a separate `convex deploy` after a successful build. If the build fails,
-check the logs to see which steps completed before retrying.
+The **Verify and deploy Workers** workflow verifies main pushes and pull requests. Deployment uses a manual workflow dispatch for staging or production. Only the orchestrator may deploy or push to main. Follow the cutover and rollback procedure in README.md. Keep production cron triggers disabled during migration until the previous jobs have stopped.
+
+After deployment, verify the deployed Worker version and bindings, HTTPS origin, Google sign-in, protected and guest routes, CDF access, R2 attachments and scheduled notification settings. Never commit secrets or database exports.

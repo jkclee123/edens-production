@@ -1,34 +1,63 @@
+export type PushKind = "todo" | "cdf";
+
+type Preferences = Record<PushKind, boolean>;
 type PushRequest =
   | { operation: "pushSettings"; endpoint?: string }
   | {
       operation: "pushSubscribe";
+      kind: PushKind;
       subscription: {
         endpoint: string;
         keys: { auth: string; p256dh: string };
       };
     }
-  | { operation: "pushUnsubscribe" | "pushTest"; endpoint: string };
+  | { operation: "pushUnsubscribe"; endpoint: string; kind?: PushKind }
+  | { operation: "pushTest"; endpoint: string };
 
-type PushConfig = { publicKey: string | null; enabled: boolean };
-type EnableOperation = { cancelled: boolean; saving?: Promise<unknown> };
+type Device = { manager: PushManager; registration: ServiceWorkerRegistration };
+type PushConfig = Preferences & { publicKey: string | null };
+type Change = { cancelled: boolean; saving?: Promise<unknown> };
 
-const unavailable = "暫時未能處理點名提醒，請稍後再試。";
-let enabling: EnableOperation | undefined;
-let signingOut = false;
+const unavailable = "暫時未能處理推播提醒，請稍後再試。";
+let changing: Change | undefined;
+let loggingOut: Promise<void> | undefined;
 
-export function getCdfPushManager(): PushManager | null {
-  if (typeof window === "undefined") return null;
+function usable(manager?: PushManager): manager is PushManager {
+  return (
+    typeof manager?.getSubscription === "function" &&
+    typeof manager.subscribe === "function"
+  );
+}
+
+function windowManager() {
   const manager = (window as Window & { pushManager?: PushManager })
     .pushManager;
-  return typeof manager?.getSubscription === "function" &&
-    typeof manager.subscribe === "function"
-    ? manager
-    : null;
+  return usable(manager) ? manager : null;
+}
+
+export function supportsPush() {
+  return (
+    typeof window !== "undefined" &&
+    typeof Notification !== "undefined" &&
+    Boolean(navigator.serviceWorker) &&
+    (Boolean(windowManager()) || "PushManager" in window)
+  );
+}
+
+function workerReady(signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<ServiceWorkerRegistration>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    navigator.serviceWorker.ready.then(resolve, reject).finally(() => {
+      signal.removeEventListener("abort", abort);
+    });
+  });
 }
 
 async function request<T>(body: PushRequest, signal?: AbortSignal): Promise<T> {
   const timeout = AbortSignal.timeout(8000);
-  const response = await fetch("/api/cdf", {
+  const response = await fetch("/api/push", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -37,73 +66,89 @@ async function request<T>(body: PushRequest, signal?: AbortSignal): Promise<T> {
   }).catch(() => {
     throw new Error(unavailable);
   });
-  if (!response.ok) {
-    const result = await response.json().catch(() => null);
-    throw new Error(
-      typeof result?.error === "string" ? result.error : unavailable
-    );
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) {
+    const message =
+      result && typeof result === "object" && "error" in result
+        ? result.error
+        : null;
+    throw new Error(typeof message === "string" ? message : unavailable);
   }
-  return response.json().catch(() => {
-    throw new Error(unavailable);
-  });
+  return result as T;
 }
 
 function decodePublicKey(key: string): Uint8Array<ArrayBuffer> {
-  if (!/^[A-Za-z0-9_-]{87}$/.test(key)) throw new Error(unavailable);
-  const bytes = Uint8Array.from(
+  if (!/^B[A-Za-z0-9_-]{86}$/.test(key)) throw new Error(unavailable);
+  return Uint8Array.from(
     atob(key.replace(/-/g, "+").replace(/_/g, "/")),
     (character) => character.charCodeAt(0)
   );
-  if (bytes[0] !== 4) throw new Error(unavailable);
-  return bytes;
 }
 
-export async function loadCdfPushSettings(
-  manager: PushManager,
-  signal: AbortSignal
-) {
+async function clearNotifications(registration?: ServiceWorkerRegistration) {
+  try {
+    const notifications = await registration?.getNotifications();
+    notifications?.forEach((notification) => notification.close());
+  } catch {
+    // Cleanup is best-effort on browsers without notification enumeration.
+  }
+}
+
+export async function loadPushSettings(signal: AbortSignal) {
+  const bounded = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+  const registration = await workerReady(bounded);
+  const manager = windowManager() ?? registration.pushManager;
+  if (!usable(manager)) return null;
+
   const subscription = await manager.getSubscription();
-  signal.throwIfAborted();
+  bounded.throwIfAborted();
   const config = await request<PushConfig>(
-    {
-      operation: "pushSettings",
-      endpoint: subscription?.endpoint,
-    },
-    signal
+    { operation: "pushSettings", endpoint: subscription?.endpoint },
+    bounded
   );
-  signal.throwIfAborted();
-  // The server drops expired endpoints, so discard the browser's stale copy too.
-  if (subscription && config.enabled === false)
-    await subscription.unsubscribe();
-  const activeSubscription = config.enabled ? subscription : null;
+  bounded.throwIfAborted();
+
+  const preferences = { todo: config.todo, cdf: config.cdf };
+  const enabled = preferences.todo || preferences.cdf;
+  if (subscription && !enabled) {
+    const removed = await subscription.unsubscribe();
+    if (!removed && (await manager.getSubscription()))
+      throw new Error(unavailable);
+    await clearNotifications(registration);
+  }
   return {
-    activeSubscription,
-    applicationServerKey:
-      !activeSubscription && config.publicKey
-        ? decodePublicKey(config.publicKey)
-        : null,
+    device: { registration, manager },
+    preferences,
+    subscription: enabled ? subscription : null,
+    applicationServerKey: config.publicKey
+      ? decodePublicKey(config.publicKey)
+      : null,
   };
 }
 
-export async function enableCdfPush(
-  manager: PushManager,
-  applicationServerKey: Uint8Array<ArrayBuffer>
+export async function enablePush(
+  device: Device,
+  kind: PushKind,
+  current: PushSubscription | null,
+  applicationServerKey: Uint8Array<ArrayBuffer> | null
 ) {
-  if (enabling || signingOut) throw new Error(unavailable);
-  const operation: EnableOperation = { cancelled: false };
-  enabling = operation;
-  let subscription: PushSubscription | undefined;
+  if (changing || loggingOut || (!current && !applicationServerKey))
+    throw new Error(unavailable);
+  const change: Change = { cancelled: false };
+  changing = change;
+  let subscription = current;
   try {
-    // Keep the permission prompt inside the tap/click that enables reminders.
-    subscription = await manager.subscribe({
+    // The first subscription must start during the button gesture.
+    subscription ??= await device.manager.subscribe({
       applicationServerKey,
       userVisibleOnly: true,
     });
-    if (operation.cancelled) throw new Error(unavailable);
+    if (change.cancelled) throw new Error(unavailable);
     const { keys } = subscription.toJSON();
     if (!keys?.auth || !keys.p256dh) throw new Error(unavailable);
-    operation.saving = request({
+    change.saving = request({
       operation: "pushSubscribe",
+      kind,
       subscription: {
         endpoint: subscription.endpoint,
         keys: {
@@ -112,54 +157,74 @@ export async function enableCdfPush(
         },
       },
     });
-    await operation.saving;
+    await change.saving;
   } catch (error) {
-    await subscription?.unsubscribe().catch(() => {});
+    if (!current) await subscription?.unsubscribe().catch(() => undefined);
     throw error;
   } finally {
-    if (enabling === operation) enabling = undefined;
+    if (changing === change) changing = undefined;
   }
 }
 
-export async function disableCdfPush(subscription: PushSubscription) {
-  await request({
-    operation: "pushUnsubscribe",
-    endpoint: subscription.endpoint,
-  });
-  await subscription.unsubscribe();
+export async function disablePush(
+  device: Device,
+  kind: PushKind,
+  subscription: PushSubscription
+) {
+  if (changing || loggingOut) throw new Error(unavailable);
+  const change: Change = { cancelled: false };
+  changing = change;
+  try {
+    const saving = request<Preferences>({
+      operation: "pushUnsubscribe",
+      endpoint: subscription.endpoint,
+      kind,
+    });
+    change.saving = saving;
+    const preferences = await saving;
+    if (!preferences.todo && !preferences.cdf) {
+      await subscription.unsubscribe();
+      await clearNotifications(device.registration);
+    }
+  } finally {
+    if (changing === change) changing = undefined;
+  }
 }
 
-export async function testCdfPush(subscription: PushSubscription) {
+export async function testPush(subscription: PushSubscription) {
   await request({ operation: "pushTest", endpoint: subscription.endpoint });
 }
 
-export async function signOutWithCdfPushCleanup(
-  signOut: () => Promise<unknown>
-) {
-  if (signingOut) return;
-  signingOut = true;
-  const pending = enabling;
+async function cleanupPush() {
+  const pending = changing;
   if (pending) pending.cancelled = true;
-  try {
-    // Finish an in-flight save, but do not wait for a pending permission prompt.
-    await pending?.saving?.catch(() => {});
-    const subscription = await getCdfPushManager()
-      ?.getSubscription()
-      .catch(() => null);
-    if (subscription) {
-      await Promise.allSettled([
-        request({
-          operation: "pushUnsubscribe",
-          endpoint: subscription.endpoint,
-        }),
-        subscription.unsubscribe(),
-      ]);
-    }
-  } finally {
-    try {
-      await signOut();
-    } finally {
-      signingOut = false;
-    }
+  // Finish a save already in flight. A permission prompt can stay open indefinitely.
+  await pending?.saving?.catch(() => undefined);
+  if (typeof navigator === "undefined" || !navigator.serviceWorker) return;
+  const registration = await navigator.serviceWorker
+    .getRegistration()
+    .catch(() => undefined);
+  const manager = windowManager() ?? registration?.pushManager;
+  const subscription = usable(manager)
+    ? await manager.getSubscription().catch(() => null)
+    : null;
+  if (subscription) {
+    await Promise.allSettled([
+      request({
+        operation: "pushUnsubscribe",
+        endpoint: subscription.endpoint,
+      }),
+      subscription.unsubscribe(),
+    ]);
   }
+  await clearNotifications(registration);
+}
+
+export function disablePushOnLogout(): Promise<void> {
+  loggingOut ??= cleanupPush()
+    .catch(() => undefined)
+    .finally(() => {
+      loggingOut = undefined;
+    });
+  return loggingOut;
 }

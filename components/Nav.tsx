@@ -1,9 +1,8 @@
-"use client";
 
 import { GraduationCap } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@tanstack/react-router";
 import { NavLinkIcon } from "./Loading";
-import { usePathname } from "next/navigation";
+import { usePathname } from "@/lib/navigation";
 
 interface NavItem {
   href: string;
@@ -111,7 +110,7 @@ export function Nav({ isCollapsed, onNavSelect }: NavProps) {
           return (
             <li key={item.href}>
               <Link
-                href={item.href}
+                to={item.href}
                 onClick={onNavSelect}
                 aria-current={isActive ? "page" : undefined}
                 className={`

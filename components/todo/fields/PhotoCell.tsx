@@ -1,17 +1,15 @@
-"use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
+import { useMutation } from "@/lib/data";
 import { compressImage } from "@/lib/imageCompress";
-import type { Id } from "@/convex/_generated/dataModel";
+import type { Id } from "@/lib/types/data";
 
 interface PhotoCellProps {
   todoId: Id<"todos">;
   todoName: string;
   photoUrl: string | null;
-  userEmail: string | undefined;
+
   disabled?: boolean;
   onError: (message: string | null) => void;
 }
@@ -20,7 +18,7 @@ export function PhotoCell({
   todoId,
   todoName,
   photoUrl,
-  userEmail,
+
   disabled,
   onError,
 }: PhotoCellProps) {
@@ -28,9 +26,9 @@ export function PhotoCell({
   const [isViewerOpen, setIsViewerOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const generateUploadUrl = useMutation(api.todos.generateUploadUrl);
-  const setPhoto = useMutation(api.todos.setPhoto);
-  const removePhoto = useMutation(api.todos.removePhoto);
+  const generateUploadUrl = useMutation("todos.generateUploadUrl");
+  const setPhoto = useMutation("todos.setPhoto");
+  const removePhoto = useMutation("todos.removePhoto");
 
   // Close the viewer if the photo disappears (deleted here or by someone else).
   useEffect(() => {
@@ -61,7 +59,7 @@ export function PhotoCell({
       setIsBusy(true);
       try {
         const blob = await compressImage(file);
-        const uploadUrl = await generateUploadUrl({ userEmail });
+        const uploadUrl = await generateUploadUrl({});
 
         const res = await fetch(uploadUrl, {
           method: "POST",
@@ -73,14 +71,14 @@ export function PhotoCell({
         const { storageId } = (await res.json()) as {
           storageId: Id<"_storage">;
         };
-        await setPhoto({ id: todoId, storageId, userEmail });
+        await setPhoto({ id: todoId, storageId });
       } catch (err) {
         onError(err instanceof Error ? err.message : "上載失敗");
       } finally {
         setIsBusy(false);
       }
     },
-    [generateUploadUrl, setPhoto, todoId, userEmail, onError]
+    [generateUploadUrl, setPhoto, todoId, onError]
   );
 
   const handleDelete = useCallback(async () => {
@@ -89,14 +87,14 @@ export function PhotoCell({
     onError(null);
     setIsBusy(true);
     try {
-      await removePhoto({ id: todoId, userEmail });
+      await removePhoto({ id: todoId });
       setIsViewerOpen(false);
     } catch (err) {
       onError(err instanceof Error ? err.message : "刪除相片失敗");
     } finally {
       setIsBusy(false);
     }
-  }, [removePhoto, todoId, userEmail, onError, todoName]);
+  }, [removePhoto, todoId, onError, todoName]);
 
   const isDisabled = disabled || isBusy;
 
@@ -121,7 +119,6 @@ export function PhotoCell({
           className="block h-10 w-10 overflow-hidden rounded border border-border transition-opacity hover:opacity-80 focus:outline-none focus:ring-2 focus:ring-accent"
           title="檢視相片"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={photoUrl}
             alt={`${todoName} 相片`}
@@ -167,7 +164,6 @@ export function PhotoCell({
               className="flex max-h-full max-w-3xl flex-col gap-3 animate-scale-in"
               onClick={(e) => e.stopPropagation()}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={photoUrl}
                 alt={`${todoName} 相片`}

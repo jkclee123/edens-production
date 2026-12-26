@@ -1,8 +1,6 @@
-"use client";
 
 import { useState, useCallback } from "react";
-import { useMutation, useQuery } from "convex/react";
-import { api } from "@/convex/_generated/api";
+import { useMutation, useQuery } from "@/lib/data";
 import {
   TodoWithMeta,
   TodoStatus,
@@ -11,9 +9,8 @@ import {
   TodoPriorityClasses,
   isReminderToday,
 } from "@/lib/types/todos";
-import { useUserEmail } from "@/lib/hooks/useUserEmail";
 import { InlineTextInput, StatusCheckbox, DatePicker, PhotoCell } from "./fields";
-import type { Doc } from "@/convex/_generated/dataModel";
+import type { Doc } from "@/lib/types/data";
 
 interface TodoRowProps {
   todo: TodoWithMeta;
@@ -25,10 +22,9 @@ export function TodoRow({ todo, users }: TodoRowProps) {
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const updateTodo = useMutation(api.todos.update);
-  const deleteTodo = useMutation(api.todos.remove);
-  const userEmail = useUserEmail();
-  const currentUser = useQuery(api.users.getCurrent, userEmail ? { userEmail } : "skip");
+  const updateTodo = useMutation("todos.update");
+  const deleteTodo = useMutation("todos.remove");
+  const currentUser = useQuery("users.getCurrent", {});
 
   const isToday = isReminderToday(todo.reminderDate);
   const isAssignedToMe =
@@ -39,14 +35,14 @@ export function TodoRow({ todo, users }: TodoRowProps) {
       setError(null);
       setIsUpdating(true);
       try {
-        await updateTodo({ ...updates, userEmail });
+        await updateTodo(updates);
       } catch (err) {
         setError(err instanceof Error ? err.message : "更新失敗");
       } finally {
         setIsUpdating(false);
       }
     },
-    [updateTodo, userEmail]
+    [updateTodo]
   );
 
   const handleDelete = useCallback(async () => {
@@ -55,12 +51,12 @@ export function TodoRow({ todo, users }: TodoRowProps) {
     setIsDeleted(true);
     setError(null);
     try {
-      await deleteTodo({ id: todo._id, userEmail });
+      await deleteTodo({ id: todo._id });
     } catch (err) {
       setError(err instanceof Error ? err.message : "刪除失敗");
       setIsDeleted(false);
     }
-  }, [deleteTodo, todo._id, todo.name, userEmail]);
+  }, [deleteTodo, todo._id, todo.name]);
 
   if (isDeleted) return null;
 
@@ -110,7 +106,7 @@ export function TodoRow({ todo, users }: TodoRowProps) {
             todoId={todo._id}
             todoName={todo.name}
             photoUrl={todo.photoUrl}
-            userEmail={userEmail}
+
             disabled={isUpdating}
             onError={setError}
           />

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "@/tests/render-with-router";
 import type { Data } from "@/lib/cdf/types";
 import { AttendancePage, HoursPage } from "./attendance-hours";
 import { DetailDialog } from "./details";

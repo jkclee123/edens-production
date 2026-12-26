@@ -1,8 +1,6 @@
-"use client";
 
 import { useState, useEffect, useRef } from "react";
-import { useMutation, useQuery } from "convex/react";
-import { api } from "@/convex/_generated/api";
+import { useMutation, useQuery } from "@/lib/data";
 import { Dialog, Button, Input, Select } from "@/components/ui";
 import { useUserEmail } from "@/lib/hooks/useUserEmail";
 import {
@@ -18,9 +16,9 @@ interface TodoCreateModalProps {
 }
 
 export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
-  const createTodo = useMutation(api.todos.create);
+  const createTodo = useMutation("todos.create");
   const userEmail = useUserEmail();
-  const users = useQuery(api.users.list, {});
+  const users = useQuery("users.list", {});
 
   const [formData, setFormData] = useState<{
     name: string;
@@ -56,7 +54,7 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
   useEffect(() => {
     if (!isOpen || !users || !userEmail) return;
     if (userTouchedAssigneeRef.current) return;
-    const selfUser = users.find((u) => u.email === userEmail);
+    const selfUser = users.find((u) => u.normalizedEmail === userEmail);
     if (selfUser) {
       setFormData((prev) =>
         prev.assigneeId === selfUser._id
@@ -87,7 +85,6 @@ export function TodoCreateModal({ isOpen, onClose }: TodoCreateModalProps) {
         priority: (formData.priority || undefined) as
           | TodoPriority
           | undefined,
-        userEmail,
       });
       onClose();
     } catch (err) {

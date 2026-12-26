@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * Shared Zod validation schemas and helpers
- * Used for client-side validation before Convex mutations
+ * Used for client-side validation before saving changes
  */
 
 /**

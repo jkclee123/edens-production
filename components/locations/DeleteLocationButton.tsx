@@ -1,10 +1,7 @@
-"use client";
 
 import { useState } from "react";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import { Id } from "@/convex/_generated/dataModel";
-import { useUserEmail } from "@/lib/hooks/useUserEmail";
+import { useMutation } from "@/lib/data";
+import { Id } from "@/lib/types/data";
 
 interface DeleteLocationButtonProps {
   id: Id<"locations">;
@@ -13,8 +10,7 @@ interface DeleteLocationButtonProps {
 
 export function DeleteLocationButton({ id, name }: DeleteLocationButtonProps) {
   const [isPending, setIsPending] = useState(false);
-  const removeLocation = useMutation(api.locations.remove);
-  const userEmail = useUserEmail();
+  const removeLocation = useMutation("locations.remove");
 
   const handleDelete = async () => {
     if (!window.confirm(`真係要刪除「${name}」？`)) {
@@ -23,7 +19,7 @@ export function DeleteLocationButton({ id, name }: DeleteLocationButtonProps) {
 
     setIsPending(true);
     try {
-      await removeLocation({ id, userEmail });
+      await removeLocation({ id });
     } catch (error) {
       console.error("Failed to delete location:", error);
     } finally {

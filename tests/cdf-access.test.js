@@ -1,30 +1,18 @@
-import { afterEach, expect, mock, test } from "bun:test";
-import { convexTest } from "convex-test";
-import { internal } from "../convex/_generated/api";
-import schema from "../convex/schema";
+import { afterEach, expect, test } from "bun:test";
+import { openCdf } from "./cdf-d1-fixture";
+import { handleCdf } from "../server/cdf";
 import { week, totals } from "../lib/cdf/engine";
-
-let signedIn;
-mock.module("@/auth", () => ({ auth: async () => signedIn }));
-const { GET, POST } = await import("../app/api/cdf/route");
 
 const editor = "jkclee123@gmail.com";
 const viewer = "viewer@example.org";
 const alternateViewer = "alternate@example.org";
-const key = "test-only";
 const origin = "https://example.org";
-const env = {
-  CDF_SERVER_KEY: process.env.CDF_SERVER_KEY,
-  NEXT_PUBLIC_CONVEX_URL: process.env.NEXT_PUBLIC_CONVEX_URL,
-};
-const originalFetch = globalThis.fetch;
+let actor;
+let fixture;
 afterEach(() => {
-  globalThis.fetch = originalFetch;
-  signedIn = undefined;
-  for (const [name, value] of Object.entries(env)) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  }
+  fixture?.sqlite.close();
+  fixture = undefined;
+  actor = undefined;
 });
 
 const data = {
@@ -40,115 +28,63 @@ const edit = {
   value: { id: "T001", name: "Teacher", active: true },
 };
 
-async function setup(seed = data, transactionLimits) {
-  const t = convexTest({
-    schema,
-    modules: {
-      "./_generated/api.js": () => import("../convex/_generated/api"),
-      "./cdf.ts": () => import("../convex/cdf"),
-      "./cdfAssignments.ts": () => import("../convex/cdfAssignments"),
-      "./cdfMigration.ts": () => import("../convex/cdfMigration"),
-      "./crewEmails.ts": () => import("../convex/crewEmails"),
-      "./http.ts": () => import("../convex/http"),
-    },
-    transactionLimits,
+function setup(seed = data, options = {}) {
+  fixture = openCdf({
+    seed,
+    crew: [editor, viewer, alternateViewer],
+    ...options,
   });
-  process.env.CDF_SERVER_KEY = key;
-  process.env.NEXT_PUBLIC_CONVEX_URL = "https://example.convex.cloud";
-  globalThis.fetch = (url, options) => {
-    expect(url).toBe("https://example.convex.site/cdf");
-    return t.fetch("/cdf", options);
-  };
-  for (const email of [editor, viewer, alternateViewer])
-    await t.mutation(internal.crewEmails.add, { email });
-  await t.mutation(internal.cdfMigration.seed, { data: seed });
-  return t;
+  return fixture;
 }
 
-function save(overrides = {}, from = origin) {
-  return POST(
+function save(overrides = {}) {
+  return handleCdf(
     new Request(origin + "/api/cdf", {
       method: "POST",
-      headers: { "content-type": "application/json", origin: from },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({ change: edit, revision: 1, ...overrides }),
-    })
+    }),
+    fixture.db,
+    actor
   );
 }
-const read = (query = "") => GET(new Request(origin + "/api/cdf" + query));
+const read = (query = "") =>
+  handleCdf(new Request(origin + "/api/cdf" + query), fixture.db, actor);
 
-test("push operations only forward owner requests from this origin", async () => {
-  process.env.CDF_SERVER_KEY = key;
-  process.env.NEXT_PUBLIC_CONVEX_URL = "https://example.convex.cloud";
-  const forwarded = [];
-  globalThis.fetch = async (url, options) => {
-    expect(url).toBe("https://example.convex.site/cdf");
-    expect(options.headers.Authorization).toBe(`Bearer ${key}`);
-    forwarded.push(JSON.parse(options.body));
-    return Response.json({ ok: true });
-  };
-  const endpoint = "https://web.push.apple.com/example";
-  const subscription = { endpoint, keys: { auth: "auth", p256dh: "key" } };
-  for (const input of [
-    { operation: "pushSettings" },
-    { operation: "pushSubscribe", subscription },
-    { operation: "pushUnsubscribe", endpoint },
-    { operation: "pushTest", endpoint },
-  ]) {
-    const request = { ...input, revision: undefined, email: editor };
-    signedIn = undefined;
-    expect((await save(request)).status).toBe(401);
-    signedIn = { user: { email: viewer } };
-    expect((await save(request)).status).toBe(403);
-    signedIn = { user: { email: editor.toUpperCase() } };
-    expect((await save(request, "https://elsewhere.org")).status).toBe(403);
-    expect(forwarded).toHaveLength(0);
-    const result = await save({ ...request, email: viewer });
-    expect(result.status).toBe(200);
-    expect(result.headers.get("cache-control")).toContain("no-store");
-    expect(forwarded.pop()).toEqual({ ...input, email: editor });
-  }
-});
-
-test("the settings API uses the session for assignments and enforces same-origin writes", async () => {
-  const t = await setup({ ...data, teachers: [edit.value] });
-  const userId = await t.run((ctx) =>
-    ctx.db.insert("users", {
-      name: "Viewer",
-      email: viewer,
-      normalizedEmail: viewer,
-      createdAt: 1,
-      lastSeenAt: 1,
-    })
-  );
+test("the settings API uses the authenticated actor for assignments", async () => {
+  const t = setup({ ...data, teachers: [edit.value] });
+  const userId = t.insert("users", {
+    name: "Viewer",
+    email: viewer,
+    normalizedEmail: viewer,
+    createdAt: 1,
+    lastSeenAt: 1,
+  });
   const list = () => read(`?operation=assignments&email=${editor}`);
-  const update = (access, revision = 1, from = origin) =>
-    save(
-      {
-        operation: "updateAccountAccess",
-        email: editor,
-        access,
-        userId,
-        revision,
-        change: undefined,
-      },
-      from
-    );
+  const update = (access, revision = 1) =>
+    save({
+      operation: "updateAccountAccess",
+      email: editor,
+      access,
+      userId,
+      revision,
+      change: undefined,
+    });
   const link = { kind: "teacher", teacherId: edit.value.id };
-  signedIn = { user: { email: viewer } };
+  actor = viewer;
   expect((await list()).status).toBe(403);
   expect((await update(link)).status).toBe(403);
   const before = await (await read()).json();
   expect(before.data.teachers).toEqual([]);
 
-  signedIn = { user: { email: editor } };
+  actor = editor;
   expect((await (await list()).json()).users[0].id).toBe(userId);
-  expect((await update(link, 1, "https://other.example.org")).status).toBe(403);
   expect((await update({ kind: "teacher" })).status).toBe(400);
   expect((await update({ kind: "owner" })).status).toBe(400);
   expect(await (await update(link)).json()).toEqual({ revision: 2 });
   expect((await (await list()).json()).users[0].teacherId).toBe(edit.value.id);
 
-  signedIn = { user: { email: viewer } };
+  actor = viewer;
   const updated = await read(
     `?canEdit=false&revision=${encodeURIComponent(before.revision)}`
   );
@@ -157,22 +93,20 @@ test("the settings API uses the session for assignments and enforces same-origin
 
 test("granted editors can edit all CDF records and lose that access when switched back to a teacher", async () => {
   const teacher = { id: "T002", name: "Other teacher", active: true };
-  const t = await setup({ ...data, teachers: [edit.value, teacher] });
-  const userId = await t.run((ctx) =>
-    ctx.db.insert("users", {
-      name: "Viewer",
-      email: viewer,
-      normalizedEmail: viewer,
-      createdAt: 1,
-      lastSeenAt: 1,
-    })
-  );
+  const t = setup({ ...data, teachers: [edit.value, teacher] });
+  const userId = t.insert("users", {
+    name: "Viewer",
+    email: viewer,
+    normalizedEmail: viewer,
+    createdAt: 1,
+    lastSeenAt: 1,
+  });
   const update = (revision, access) =>
     save({ operation: "updateAccountAccess", userId, revision, access });
-  signedIn = { user: { email: editor } };
+  actor = editor;
   expect((await update(1, { kind: "editor" })).status).toBe(200);
 
-  signedIn = { user: { email: viewer } };
+  actor = viewer;
   expect(
     await (await read("?revision=viewer::1&canEdit=false&delta=1")).json()
   ).toEqual({
@@ -192,12 +126,14 @@ test("granted editors can edit all CDF records and lose that access when switche
     updateTeacher.value,
   ]);
 
-  signedIn = { user: { email: editor } };
+  actor = editor;
   const teacherAccess = { kind: "teacher", teacherId: edit.value.id };
   expect((await update(2, teacherAccess)).status).toBe(409);
-  expect(await (await update(3, teacherAccess)).json()).toEqual({ revision: 4 });
+  expect(await (await update(3, teacherAccess)).json()).toEqual({
+    revision: 4,
+  });
 
-  signedIn = { user: { email: viewer } };
+  actor = viewer;
   expect(await (await read("?revision=3&canEdit=true&delta=1")).json()).toEqual(
     {
       data: { ...data, teachers: [edit.value] },
@@ -208,34 +144,11 @@ test("granted editors can edit all CDF records and lose that access when switche
   expect((await save({ revision: 4, change: updateTeacher })).status).toBe(403);
 });
 
-test("the web API blocks unfiltered viewer snapshots from an older backend", async () => {
-  await setup();
-  signedIn = { user: { email: viewer } };
-  globalThis.fetch = async () =>
-    Response.json({
-      data: { teachers: [edit.value] },
-      revision: 1,
-      canEdit: false,
-    });
-  const response = await read();
-  expect(response.status).toBe(503);
-  expect(await response.text()).not.toContain(edit.value.id);
-});
-
-test("CDF enforces both server credentials and active crew membership", async () => {
-  const t = await setup();
-  expect((await read()).status).toBe(401);
-  expect(
-    (
-      await t.fetch("/cdf", {
-        method: "POST",
-        body: JSON.stringify({ operation: "read", email: editor }),
-      })
-    ).status
-  ).toBe(403);
-  signedIn = { user: { email: "outsider@example.org" } };
+test("CDF checks active crew membership and uses the authenticated actor", async () => {
+  const t = setup();
+  actor = "outsider@example.org";
   expect((await read()).status).toBe(403);
-  signedIn = { user: { email: viewer } };
+  actor = viewer;
   const response = await read();
   expect(response.headers.get("cache-control")).toContain("no-store");
   const snapshot = await response.json();
@@ -246,21 +159,18 @@ test("CDF enforces both server credentials and active crew membership", async ()
   expect(await (await read("?revision=1&canEdit=false")).json()).toEqual(
     snapshot
   );
-  signedIn = { user: { email: editor } };
+  actor = editor;
   expect((await (await poll()).json()).canEdit).toBe(true);
-  signedIn = { user: { email: viewer } };
-  const viewerId = (await t.query(internal.crewEmails.list, {})).find(
-    (r) => r.email === viewer
-  )._id;
-  await t.mutation(internal.crewEmails.remove, { id: viewerId });
+  actor = viewer;
+  t.removeCrew(viewer);
   expect((await read()).status).toBe(403);
   expect((await poll()).status).toBe(403);
 });
 
 test("opted-in polls coalesce position-based changes and check access on every request", async () => {
   const original = { id: "T000", name: "Unchanged", active: true };
-  const t = await setup({ ...data, teachers: [original] });
-  signedIn = { user: { email: editor } };
+  const t = setup({ ...data, teachers: [original] });
+  actor = editor;
   const update = { kind: "teacher", value: { ...edit.value, name: "Updated" } };
   expect((await save()).status).toBe(200);
   expect((await save({ revision: 2, change: update })).status).toBe(200);
@@ -293,27 +203,21 @@ test("opted-in polls coalesce position-based changes and check access on every r
   expect(await (await read("?revision=7&canEdit=true&delta=1")).json()).toEqual(
     { ...full, canEdit: true }
   );
-  signedIn = { user: { email: viewer } };
+  actor = viewer;
   expect(await (await read(query)).json()).toEqual({
     data,
     revision: "viewer::4",
     canEdit: false,
   });
-  const viewerId = (await t.query(internal.crewEmails.list, {})).find(
-    (r) => r.email === viewer
-  )._id;
-  await t.mutation(internal.crewEmails.remove, { id: viewerId });
+  t.removeCrew(viewer);
   expect((await read("?revision=1&canEdit=false&delta=1")).status).toBe(403);
 });
 
 test("older revisions receive a full snapshot when revision tracking starts on existing data", async () => {
-  const t = await setup();
-  await t.run(async (ctx) => {
-    const state = await ctx.db.query("cdfState").unique();
-    await ctx.db.patch("cdfState", state._id, { revision: 5 });
-    await ctx.db.insert("cdfTeachers", { position: 0, value: edit.value });
-  });
-  signedIn = { user: { email: editor } };
+  const t = setup();
+  t.sqlite.query("UPDATE cdfState SET revision = ?").run(5);
+  t.insert("cdfTeachers", { position: 0, value: edit.value });
+  actor = editor;
   const initial = await (await read("?revision=4&canEdit=true&delta=1")).json();
   expect(initial).toEqual({
     data: { ...data, teachers: [edit.value] },
@@ -338,24 +242,21 @@ test("older revisions receive a full snapshot when revision tracking starts on e
   );
 });
 
-test("only the editor can save, and stale saves and reimports cannot erase changes", async () => {
-  const t = await setup();
-  signedIn = { user: { email: editor.toUpperCase() } };
+test("only the editor can save and concurrent saves at the same revision commit once", async () => {
+  const t = setup();
+  actor = editor.toUpperCase();
   expect((await (await read()).json()).canEdit).toBe(true);
-  expect((await save({}, "https://another.example.org")).status).toBe(403);
-  expect(
-    (await t.mutation(internal.cdfMigration.seed, { data })).imported
-  ).toBe(false);
-  expect((await save()).status).toBe(200);
-  expect((await save()).status).toBe(409);
-  await expect(
-    t.mutation(internal.cdfMigration.seed, { data })
-  ).rejects.toThrow();
+  const anotherEdit = { ...edit, value: { ...edit.value, id: "T002" } };
+  const attempts = await Promise.all([save(), save({ change: anotherEdit })]);
+  expect(attempts.map(({ status }) => status).sort()).toEqual([200, 409]);
+  const winner = attempts[0].ok ? edit.value : anotherEdit.value;
   const result = await (await read()).json();
   expect(result.revision).toBe(2);
-  expect(result.data.teachers).toEqual([edit.value]);
-  const audit = await t.run((ctx) => ctx.db.query("cdfAudit").collect());
-  expect(audit.map((r) => r.actor)).toEqual(["migration", editor]);
+  expect(result.data.teachers).toEqual([winner]);
+  expect(t.audit().map(({ actor, targets }) => [actor, targets])).toEqual([
+    ["migration", []],
+    [editor, [winner.id]],
+  ]);
 });
 
 const lessonDate = "2026-12-08";
@@ -415,7 +316,7 @@ const historicalHours = {
 };
 
 async function setupAttendance(assignSubstitute = true) {
-  const t = await setup({
+  const t = setup({
     ...data,
     teachers: [edit.value, attendanceTeacher],
     students: [student, secondStudent, outsideStudent],
@@ -423,68 +324,76 @@ async function setupAttendance(assignSubstitute = true) {
     lessons: [substitutedLesson, cancelledLesson],
     historical_hours: [historicalHours],
   });
-  await t.run(async (ctx) => {
-    await ctx.db.insert("cdfTeacherAssignments", {
-      teacherId: edit.value.id,
-      normalizedEmail: viewer,
-    });
-    if (assignSubstitute) {
-      await ctx.db.insert("cdfTeacherAssignments", {
-        teacherId: attendanceTeacher.id,
-        normalizedEmail: alternateViewer,
-      });
-    }
+  t.insert("cdfTeacherAssignments", {
+    teacherId: edit.value.id,
+    normalizedEmail: viewer,
   });
+  if (assignSubstitute) {
+    t.insert("cdfTeacherAssignments", {
+      teacherId: attendanceTeacher.id,
+      normalizedEmail: alternateViewer,
+    });
+  }
   return t;
 }
 
-function recordAttendance(overrides = {}, from = origin) {
-  return save(
-    {
-      operation: "recordAttendance",
-      revision: "viewer:T001:1",
-      date: lessonDate,
-      lessonId: `${lessonDate}:${plannedSlot.class_id}`,
-      attendance: { [student.id]: "出席", [secondStudent.id]: null },
-      change: undefined,
-      ...overrides,
-    },
-    from
-  );
+function recordAttendance(overrides = {}) {
+  return save({
+    operation: "recordAttendance",
+    revision: "viewer:T001:1",
+    date: lessonDate,
+    lessonId: `${lessonDate}:${plannedSlot.class_id}`,
+    attendance: { [student.id]: "出席", [secondStudent.id]: null },
+    change: undefined,
+    ...overrides,
+  });
 }
 
 test("teacher and editor closure saves reject paid marks and preserve unmarked students", async () => {
   await setupAttendance();
-  signedIn = { user: { email: viewer } };
+  actor = viewer;
   const mixed = await recordAttendance({
     attendance: { [student.id]: "天氣", [secondStudent.id]: "出席" },
   });
   expect(mixed.status).toBe(400);
   expect((await mixed.json()).error).toMatch(/假期或天氣停課/);
   expect(
-    (await recordAttendance({
-      attendance: { [student.id]: "天氣", [secondStudent.id]: null },
-    })).status
+    (
+      await recordAttendance({
+        attendance: { [student.id]: "天氣", [secondStudent.id]: null },
+      })
+    ).status
   ).toBe(200);
   const teacherData = (await (await read()).json()).data;
-  const recorded = teacherData.lessons.find(({ class_id }) => class_id === "C1");
-  expect(recorded.attendance).toEqual({ [student.id]: "天氣", [secondStudent.id]: null });
+  const recorded = teacherData.lessons.find(
+    ({ class_id }) => class_id === "C1"
+  );
+  expect(recorded.attendance).toEqual({
+    [student.id]: "天氣",
+    [secondStudent.id]: null,
+  });
   expect(totals(teacherData, "2026-12")[0].hours).toBe(0);
 
-  signedIn = { user: { email: editor } };
-  const saveClosure = (mark) => save({
-    revision: 2,
-    change: {
-      kind: "lesson",
-      value: { ...recorded, attendance: { [student.id]: "假期", [secondStudent.id]: mark } },
-    },
-  });
+  actor = editor;
+  const saveClosure = (mark) =>
+    save({
+      revision: 2,
+      change: {
+        kind: "lesson",
+        value: {
+          ...recorded,
+          attendance: { [student.id]: "假期", [secondStudent.id]: mark },
+        },
+      },
+    });
   const mixedEdit = await saveClosure("缺席");
   expect(mixedEdit.status).toBe(400);
   expect((await mixedEdit.json()).error).toMatch(/假期或天氣停課/);
   expect((await saveClosure("假期")).status).toBe(200);
   const editorData = (await (await read()).json()).data;
-  expect(editorData.lessons.find(({ id }) => id === recorded.id).attendance).toEqual({
+  expect(
+    editorData.lessons.find(({ id }) => id === recorded.id).attendance
+  ).toEqual({
     [student.id]: "假期",
     [secondStudent.id]: "假期",
   });
@@ -492,7 +401,7 @@ test("teacher and editor closure saves reject paid marks and preserve unmarked s
 
 test("assigned teachers record planned and substitute attendance using canonical lesson metadata", async () => {
   const t = await setupAttendance();
-  signedIn = { user: { email: ` ${viewer.toUpperCase()} ` } };
+  actor = ` ${viewer.toUpperCase()} `;
   const before = await (await read()).json();
   const { planned, ...expectedLesson } = week(before.data, "2026-12-07").find(
     ({ class_id }) => class_id === plannedSlot.class_id
@@ -519,7 +428,7 @@ test("assigned teachers record planned and substitute attendance using canonical
     secondStudent.id,
   ]);
 
-  signedIn = { user: { email: alternateViewer } };
+  actor = alternateViewer;
   const substituteView = await (await read()).json();
   const request = {
     revision: substituteView.revision,
@@ -547,7 +456,7 @@ test("assigned teachers record planned and substitute attendance using canonical
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ ok: true });
 
-  signedIn = { user: { email: editor } };
+  actor = editor;
   const snapshot = await (await read()).json();
   const recorded = {
     ...expectedLesson,
@@ -576,7 +485,7 @@ test("assigned teachers record planned and substitute attendance using canonical
       { position: 0, value: { ...historicalHours, superseded: true } },
     ],
   });
-  const audit = await t.run((ctx) => ctx.db.query("cdfAudit").collect());
+  const audit = t.audit();
   expect(
     audit.slice(1).map(({ actor, kind, targets }) => ({ actor, kind, targets }))
   ).toEqual([
@@ -585,17 +494,13 @@ test("assigned teachers record planned and substitute attendance using canonical
   ]);
 });
 
-test("teacher attendance enforces current assignments, exact rosters, and a same-origin session", async () => {
+test("teacher attendance enforces current assignments and exact rosters", async () => {
   const t = await setupAttendance(false);
-  expect((await recordAttendance()).status).toBe(401);
-  signedIn = { user: { email: alternateViewer } };
+  actor = alternateViewer;
   expect((await recordAttendance({ email: viewer })).status).toBe(403);
-  signedIn = { user: { email: "unlisted@example.org" } };
+  actor = "unlisted@example.org";
   expect((await recordAttendance({ email: viewer })).status).toBe(403);
-  signedIn = { user: { email: viewer } };
-  expect((await recordAttendance({}, "https://other.example.org")).status).toBe(
-    403
-  );
+  actor = viewer;
   expect((await recordAttendance({ revision: 1 })).status).toBe(400);
   expect(
     (await recordAttendance({ date: "2026-02-30", lessonId: "2026-02-30:C1" }))
@@ -649,15 +554,13 @@ test("teacher attendance enforces current assignments, exact rosters, and a same
     (await save({ change: { kind: "lesson", value: substitutedLesson } }))
       .status
   ).toBe(403);
-  const userId = await t.run((ctx) =>
-    ctx.db.insert("users", {
-      email: viewer,
-      normalizedEmail: viewer,
-      name: "Viewer",
-      createdAt: 1,
-      lastSeenAt: 1,
-    })
-  );
+  const userId = t.insert("users", {
+    email: viewer,
+    normalizedEmail: viewer,
+    name: "Viewer",
+    createdAt: 1,
+    lastSeenAt: 1,
+  });
   expect(
     (
       await save({
@@ -669,7 +572,7 @@ test("teacher attendance enforces current assignments, exact rosters, and a same
   ).toBe(403);
   expect((await (await read()).json()).revision).toBe("viewer:T001:1");
 
-  signedIn = { user: { email: editor } };
+  actor = editor;
   expect(
     (
       await save({
@@ -679,9 +582,9 @@ test("teacher attendance enforces current assignments, exact rosters, and a same
       })
     ).status
   ).toBe(200);
-  signedIn = { user: { email: viewer } };
+  actor = viewer;
   expect((await recordAttendance()).status).toBe(403);
-  signedIn = { user: { email: editor } };
+  actor = editor;
   expect(
     (
       await save({
@@ -692,17 +595,14 @@ test("teacher attendance enforces current assignments, exact rosters, and a same
       })
     ).status
   ).toBe(200);
-  signedIn = { user: { email: viewer } };
+  actor = viewer;
   expect((await recordAttendance()).status).toBe(409);
   const reassigned = await (await read()).json();
   expect(reassigned.revision).toBe("viewer:T002:3");
   expect(
     (await recordAttendance({ revision: reassigned.revision })).status
   ).toBe(403);
-  const crewId = (await t.query(internal.crewEmails.list, {})).find(
-    (row) => row.email === viewer
-  )._id;
-  await t.mutation(internal.crewEmails.remove, { id: crewId });
+  t.removeCrew(viewer);
   expect(
     (
       await recordAttendance({
@@ -781,19 +681,17 @@ test("viewer reads scope every bucket and dated substitutions to the signed-in t
     ],
     historical_attendance: [historical],
   };
-  const t = await setup(fullData);
-  await t.run(async (ctx) => {
-    await ctx.db.insert("cdfTeacherAssignments", {
-      teacherId: original.id,
-      normalizedEmail: viewer,
-    });
-    await ctx.db.insert("cdfTeacherAssignments", {
-      teacherId: substitute.id,
-      normalizedEmail: alternateViewer,
-    });
+  const t = setup(fullData);
+  t.insert("cdfTeacherAssignments", {
+    teacherId: original.id,
+    normalizedEmail: viewer,
+  });
+  t.insert("cdfTeacherAssignments", {
+    teacherId: substitute.id,
+    normalizedEmail: alternateViewer,
   });
 
-  signedIn = { user: { email: ` ${viewer.toUpperCase()} ` } };
+  actor = ` ${viewer.toUpperCase()} `;
   const originalResponse = await read(
     `?email=${editor}&teacherId=${other.id}&revision=1&canEdit=false&delta=1`
   );
@@ -827,7 +725,7 @@ test("viewer reads scope every bucket and dated substitutions to the signed-in t
   const originalPoll = `?revision=${scoped.revision}&canEdit=false&delta=1`;
   expect((await read(originalPoll)).status).toBe(204);
 
-  signedIn = { user: { email: alternateViewer } };
+  actor = alternateViewer;
   const substituteResponse = await read(originalPoll);
   expect(substituteResponse.status).toBe(200);
   const alternate = await substituteResponse.json();
@@ -856,7 +754,7 @@ test("viewer reads scope every bucket and dated substitutions to the signed-in t
     { ...substituteHours, source: "historical" },
   ]);
 
-  signedIn = { user: { email: editor } };
+  actor = editor;
   expect(await (await read()).json()).toEqual({
     data: fullData,
     revision: 1,
@@ -872,7 +770,7 @@ test("viewer reads scope every bucket and dated substitutions to the signed-in t
       })
     ).status
   ).toBe(200);
-  signedIn = { user: { email: alternateViewer } };
+  actor = alternateViewer;
   const updated = await read(
     `?revision=${alternate.revision}&canEdit=false&delta=1`
   );
@@ -881,24 +779,17 @@ test("viewer reads scope every bucket and dated substitutions to the signed-in t
     revision: "viewer:T002:2",
   });
 
-  await t.run(async (ctx) => {
-    const assignment = await ctx.db
-      .query("cdfTeacherAssignments")
-      .withIndex("by_normalizedEmail", (q) =>
-        q.eq("normalizedEmail", alternateViewer)
-      )
-      .unique();
-    await ctx.db.delete("cdfTeacherAssignments", assignment._id);
-    const state = await ctx.db.query("cdfState").unique();
-    await ctx.db.patch("cdfState", state._id, { revision: 3 });
-  });
+  t.sqlite
+    .query("DELETE FROM cdfTeacherAssignments WHERE normalizedEmail = ?")
+    .run(alternateViewer);
+  t.sqlite.query("UPDATE cdfState SET revision = ?").run(3);
   expect(
     await (await read("?revision=viewer:T002:2&canEdit=false&delta=1")).json()
   ).toEqual({ data, revision: "viewer::3", canEdit: false });
 });
 
 test("scoped lesson and transfer saves fit a tight read limit and preserve stored positions", async () => {
-  const t = await setup(
+  const t = setup(
     { ...data, teachers: [edit.value], students: [student] },
     { bytesRead: 4096 }
   );
@@ -910,38 +801,36 @@ test("scoped lesson and transfer saves fit a tight read limit and preserve store
   });
   const historical = { teacher_id: edit.value.id, date: lessonDate, hours: 1 };
   const large = "x".repeat(5000);
-  await t.run(async (ctx) => {
-    await ctx.db.insert("cdfLessons", {
-      position: 0,
-      value: { ...other, notes: large },
-    });
-    await ctx.db.insert("cdfLessons", { position: 1, value: original });
-    await ctx.db.insert("cdfTimetable", {
-      position: 0,
-      value: slot("C2", "10:00", "11:00", []),
-    });
-    await ctx.db.insert("cdfTimetable", {
-      position: 1,
-      value: {
-        ...slot("C4", "09:00", "10:00", []),
-        day: "Wed",
-        subject: large,
-      },
-    });
-    await ctx.db.insert("cdfHistoricalHours", {
-      position: 0,
-      value: { ...historical, date: otherDate },
-    });
-    await ctx.db.insert("cdfHistoricalHours", {
-      position: 1,
-      value: historical,
-    });
-    await ctx.db.insert("cdfHistoricalAttendance", {
-      position: 0,
-      value: { date: otherDate, attendance: { [student.id]: large } },
-    });
+  t.insert("cdfLessons", {
+    position: 0,
+    value: { ...other, notes: large },
   });
-  signedIn = { user: { email: editor } };
+  t.insert("cdfLessons", { position: 1, value: original });
+  t.insert("cdfTimetable", {
+    position: 0,
+    value: slot("C2", "10:00", "11:00", []),
+  });
+  t.insert("cdfTimetable", {
+    position: 1,
+    value: {
+      ...slot("C4", "09:00", "10:00", []),
+      day: "Wed",
+      subject: large,
+    },
+  });
+  t.insert("cdfHistoricalHours", {
+    position: 0,
+    value: { ...historical, date: otherDate },
+  });
+  t.insert("cdfHistoricalHours", {
+    position: 1,
+    value: historical,
+  });
+  t.insert("cdfHistoricalAttendance", {
+    position: 0,
+    value: { date: otherDate, attendance: { [student.id]: large } },
+  });
+  actor = editor;
 
   const clash = await save({
     change: {
@@ -1007,24 +896,36 @@ test("scoped lesson and transfer saves fit a tight read limit and preserve store
 });
 
 test("person edits use the person ID index and stale saves stop before reading the target", async () => {
-  const t = await setup(
+  const t = setup(
     { ...data, teachers: [edit.value], students: [student] },
     { bytesRead: 4096 }
   );
   const other = { id: "T002", name: "x".repeat(5000), active: true };
-  await t.run((ctx) =>
-    ctx.db.insert("cdfTeachers", { position: 1, value: other })
-  );
-  signedIn = { user: { email: editor } };
+  t.insert("cdfTeachers", { position: 1, value: other });
+  actor = editor;
 
   const teacher = { ...edit.value, name: "Updated" };
   const updatedStudent = { ...student, grade: "P2" };
   expect(
     (await save({ change: { kind: "teacher", value: teacher } })).status
   ).toBe(200);
+  t.queries.length = 0;
   expect(
     (await save({ change: { kind: "teacher", value: other } })).status
   ).toBe(409);
+  expect(t.queries.some((sql) => sql.includes("FROM cdfTeachers"))).toBe(false);
+  expect(
+    t.sqlite
+      .query(
+        `
+    EXPLAIN QUERY PLAN SELECT value FROM cdfTeachers
+    WHERE json_extract(value, '$.id') = ?
+  `
+      )
+      .all(teacher.id)
+      .map(({ detail }) => detail)
+      .join(" ")
+  ).toContain("cdfTeachers_by_person_id");
   expect(
     (
       await save({
@@ -1048,7 +949,7 @@ test("person edits use the person ID index and stale saves stop before reading t
 test("slot splits retain their positions and validate dated snapshot clashes without imported history", async () => {
   const original = slot("C1", "09:00", "10:00", [student.id]);
   const saved = lesson("C2", lessonDate, "10:00", "11:00", {});
-  const t = await setup(
+  const t = setup(
     {
       ...data,
       teachers: [edit.value],
@@ -1058,23 +959,21 @@ test("slot splits retain their positions and validate dated snapshot clashes wit
     },
     { bytesRead: 4096 }
   );
-  await t.run(async (ctx) => {
-    await ctx.db.insert("cdfLessons", {
-      position: 1,
-      value: {
-        ...lesson("C2", "2026-12-01", "10:00", "11:00", {}),
-        notes: "x".repeat(5000),
-      },
-    });
-    await ctx.db.insert("cdfHistoricalAttendance", {
-      position: 0,
-      value: {
-        date: otherDate,
-        attendance: { [student.id]: "x".repeat(5000) },
-      },
-    });
+  t.insert("cdfLessons", {
+    position: 1,
+    value: {
+      ...lesson("C2", "2026-12-01", "10:00", "11:00", {}),
+      notes: "x".repeat(5000),
+    },
   });
-  signedIn = { user: { email: editor } };
+  t.insert("cdfHistoricalAttendance", {
+    position: 0,
+    value: {
+      date: otherDate,
+      attendance: { [student.id]: "x".repeat(5000) },
+    },
+  });
+  actor = editor;
 
   const newVersion = {
     ...original,

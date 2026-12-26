@@ -1,4 +1,4 @@
-const CACHE_NAME = 'edens-production-v4';
+const CACHE_NAME = 'edens-production-v5';
 const OFFLINE_URL = '/offline';
 
 // Cache only the public offline page. Authenticated pages must always be
@@ -82,5 +82,67 @@ self.addEventListener('fetch', (event) => {
         }
       }
     })()
+  );
+});
+
+function pushDestination(value) {
+  try {
+    const url = new URL(value, self.location.origin);
+    if (url.origin !== self.location.origin) return null;
+    if (url.pathname === '/todo') return new URL('/todo', url.origin).href;
+    if (url.pathname === '/cdf/attendance') {
+      const target = new URL(url.pathname, url.origin);
+      const date = url.searchParams.get('date');
+      if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        target.searchParams.set('date', date);
+      }
+      return target.href;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function showPush(event) {
+  const proposed = event.notification;
+  let payload;
+  try {
+    payload = proposed || event.data?.json();
+    if (!proposed && payload?.web_push === 8030) payload = payload.notification;
+  } catch {
+    return;
+  }
+  if (typeof payload?.title !== 'string' || typeof payload?.body !== 'string') return;
+  const target = pushDestination(payload.navigate);
+  if (proposed && !target) return;
+
+  const options = {
+    body: payload.body,
+    icon: '/icons/icon-192.png',
+    data: { target: target || new URL('/todo', self.location.origin).href }
+  };
+  if (proposed) options.navigate = target;
+  try {
+    await self.registration.showNotification(payload.title, options);
+  } catch {
+    // A browser can reject display when notification permissions change.
+  }
+}
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(showPush(event));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = pushDestination(event.notification.navigate || event.notification.data?.target);
+  if (!target) return;
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+      const existing = windows.find((client) => client.url === target);
+      return existing ? existing.focus() : self.clients.openWindow(target);
+    })
   );
 });

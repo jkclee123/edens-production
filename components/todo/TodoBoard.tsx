@@ -1,11 +1,8 @@
-"use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useQuery } from "convex/react";
-import { api } from "@/convex/_generated/api";
+import { useQuery } from "@/lib/data";
 import { Loading } from "@/components/Loading";
 import { ErrorState } from "@/components/ErrorState";
-import { useUserEmail } from "@/lib/hooks/useUserEmail";
 import {
   TodoFilters,
   TodoStatus,
@@ -28,7 +25,6 @@ export function TodoBoard() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [preferences, setPreferences] = useState(defaultPreferences);
   const [isHydrated, setIsHydrated] = useState(false);
-  const userEmail = useUserEmail();
 
   // Hydrate preferences from localStorage on client
   useEffect(() => {
@@ -56,12 +52,12 @@ export function TodoBoard() {
   const { filters } = preferences;
 
   const todosResult = useQuery(
-    api.todos.list,
+    "todos.list",
     isHydrated
       ? {
         search: filters.search,
         status: filters.status as string[] | undefined,
-        userEmail,
+
       }
       : "skip"
   );

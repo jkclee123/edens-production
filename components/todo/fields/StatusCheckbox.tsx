@@ -1,4 +1,3 @@
-"use client";
 
 import { TodoStatus, TodoStatusLabels } from "@/lib/types/todos";
 

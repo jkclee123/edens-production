@@ -1,4 +1,3 @@
-"use client";
 
 import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";

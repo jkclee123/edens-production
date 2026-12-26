@@ -1,10 +1,7 @@
-"use client";
 
 import { useState, useCallback, useEffect, useMemo } from "react";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import { Doc } from "@/convex/_generated/dataModel";
-import { useUserEmail } from "@/lib/hooks/useUserEmail";
+import { useMutation } from "@/lib/data";
+import { Doc } from "@/lib/types/data";
 import { Button } from "@/components/ui/Button";
 import {
   DndContext,
@@ -107,8 +104,7 @@ function SortableItem({ item, index }: SortableItemProps) {
 }
 
 export function DraggableLocationList({ locations }: DraggableLocationListProps) {
-  const userEmail = useUserEmail();
-  const batchUpdateOrder = useMutation(api.locationOrders.batchUpdateOrder);
+  const batchUpdateOrder = useMutation("locationOrders.batchUpdateOrder");
   
   // Sort locations by their order (or alphabetically if no order)
   const sortedLocations = useMemo(() => {
@@ -174,14 +170,14 @@ export function DraggableLocationList({ locations }: DraggableLocationListProps)
     setIsSaving(true);
     try {
       const locationIds = items.map(item => item.location._id);
-      await batchUpdateOrder({ locationIds, userEmail });
+      await batchUpdateOrder({ locationIds });
       setHasChanges(false);
     } catch (error) {
       console.error("Failed to save order:", error);
     } finally {
       setIsSaving(false);
     }
-  }, [items, batchUpdateOrder, userEmail]);
+  }, [items, batchUpdateOrder]);
 
   const handleReset = useCallback(() => {
     setItems(sortedLocations);

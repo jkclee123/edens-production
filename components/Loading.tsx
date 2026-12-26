@@ -1,12 +1,11 @@
-"use client";
 
-import { useLinkStatus } from "next/link";
+import { useRouterState } from "@tanstack/react-router";
 
 export function NavLinkIcon({ children, size = "md" }: {
   children: React.ReactNode;
   size?: "sm" | "md";
 }) {
-  const { pending } = useLinkStatus();
+  const pending = useRouterState({ select: state => state.isLoading });
   if (!pending) return children;
   return (
     <span role="status">

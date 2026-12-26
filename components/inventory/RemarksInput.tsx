@@ -1,10 +1,7 @@
-"use client";
 
 import { useState, useRef, useEffect } from "react";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import { Id } from "@/convex/_generated/dataModel";
-import { useUserEmail } from "@/lib/hooks/useUserEmail";
+import { useMutation } from "@/lib/data";
+import { Id } from "@/lib/types/data";
 
 interface RemarksInputProps {
   id: Id<"inventory">;
@@ -16,8 +13,7 @@ export function RemarksInput({ id, remarks }: RemarksInputProps) {
   const [value, setValue] = useState(remarks);
   const [isPending, setIsPending] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const updateRemarks = useMutation(api.inventory.updateRemarks);
-  const userEmail = useUserEmail();
+  const updateRemarks = useMutation("inventory.updateRemarks");
 
   useEffect(() => {
     if (!isEditing) {
@@ -39,7 +35,7 @@ export function RemarksInput({ id, remarks }: RemarksInputProps) {
 
     setIsPending(true);
     try {
-      await updateRemarks({ id, remarks: value, userEmail });
+      await updateRemarks({ id, remarks: value });
     } catch (error) {
       setValue(remarks);
       console.error("Failed to update remarks:", error);

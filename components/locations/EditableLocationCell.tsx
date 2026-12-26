@@ -1,10 +1,7 @@
-"use client";
 
 import { useState, useRef, useEffect } from "react";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import { Id } from "@/convex/_generated/dataModel";
-import { useUserEmail } from "@/lib/hooks/useUserEmail";
+import { useMutation } from "@/lib/data";
+import { Id } from "@/lib/types/data";
 
 interface EditableLocationCellProps {
   id: Id<"locations">;
@@ -16,8 +13,7 @@ export function EditableLocationCell({ id, name }: EditableLocationCellProps) {
   const [value, setValue] = useState(name);
   const [isPending, setIsPending] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const updateLocation = useMutation(api.locations.update);
-  const userEmail = useUserEmail();
+  const updateLocation = useMutation("locations.update");
 
   // Sync local value with prop when not editing
   useEffect(() => {
@@ -49,7 +45,7 @@ export function EditableLocationCell({ id, name }: EditableLocationCellProps) {
 
     setIsPending(true);
     try {
-      await updateLocation({ id, name: trimmed, userEmail });
+      await updateLocation({ id, name: trimmed });
     } catch (error) {
       // Revert on error
       setValue(name);

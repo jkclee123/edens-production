@@ -1,4 +1,3 @@
-"use client";
 
 import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";

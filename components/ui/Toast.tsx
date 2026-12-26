@@ -1,4 +1,3 @@
-"use client";
 
 import {
   createContext,
@@ -202,12 +201,7 @@ export function InlineError({ message, className = "" }: InlineErrorProps) {
  */
 export function getErrorMessage(error: unknown): string {
   if (error instanceof Error) {
-    // Clean up common Convex error prefixes
-    const msg = error.message;
-    if (msg.includes("Uncaught Error:")) {
-      return msg.split("Uncaught Error:")[1]?.trim() || msg;
-    }
-    return msg;
+    return error.message;
   }
   if (typeof error === "string") {
     return error;

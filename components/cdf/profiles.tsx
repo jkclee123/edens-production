@@ -1,6 +1,5 @@
-"use client";
 
-import Link from "next/link";
+import { Link } from "@tanstack/react-router";
 import { Pencil, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { lessons, totals } from "@/lib/cdf/engine";
@@ -122,8 +121,8 @@ export function ProfilesPage({
               return (
                 <li key={item.id} className="min-w-0">
                   <Link
-                    href={`/cdf/${kind}/${encodeURIComponent(item.id)}`}
-                    scroll={false}
+                    to={kind === "students" ? "/cdf/students/$personId" : "/cdf/teachers/$personId"} params={{personId:item.id}}
+                    resetScroll={false}
                     aria-current={item.id === person?.id ? "true" : undefined}
                     className={`flex flex-wrap items-baseline justify-between gap-x-2 rounded-lg border px-2.5 py-2 text-sm hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-accent
                       ${item.id === person?.id ? "border-violet-700 bg-violet-950/50 text-violet-100" : "border-transparent text-text-muted"}`}

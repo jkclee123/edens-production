@@ -1,10 +1,7 @@
-"use client";
 
 import { useState } from "react";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import { Id, Doc } from "@/convex/_generated/dataModel";
-import { useUserEmail } from "@/lib/hooks/useUserEmail";
+import { useMutation } from "@/lib/data";
+import { Id, Doc } from "@/lib/types/data";
 
 interface LocationSelectCellProps {
   id: Id<"inventory">;
@@ -14,8 +11,7 @@ interface LocationSelectCellProps {
 
 export function LocationSelectCell({ id, locationId, locations }: LocationSelectCellProps) {
   const [isPending, setIsPending] = useState(false);
-  const updateLocation = useMutation(api.inventory.updateLocation);
-  const userEmail = useUserEmail();
+  const updateLocation = useMutation("inventory.updateLocation");
 
   const handleChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const value = e.target.value;
@@ -27,7 +23,7 @@ export function LocationSelectCell({ id, locationId, locations }: LocationSelect
 
     setIsPending(true);
     try {
-      await updateLocation({ id, locationId: newLocationId, userEmail });
+      await updateLocation({ id, locationId: newLocationId });
     } catch (error) {
       console.error("Failed to update location:", error);
     } finally {

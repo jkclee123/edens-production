@@ -1,10 +1,7 @@
-"use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import { Id } from "@/convex/_generated/dataModel";
-import { useUserEmail } from "@/lib/hooks/useUserEmail";
+import { useMutation } from "@/lib/data";
+import { Id } from "@/lib/types/data";
 
 interface EditableOrderCellProps {
   locationId: Id<"locations">;
@@ -16,10 +13,9 @@ export function EditableOrderCell({ locationId, currentOrder }: EditableOrderCel
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const userEmail = useUserEmail();
 
-  const upsertOrder = useMutation(api.locationOrders.upsert);
-  const removeOrder = useMutation(api.locationOrders.remove);
+  const upsertOrder = useMutation("locationOrders.upsert");
+  const removeOrder = useMutation("locationOrders.remove");
 
   // Update local value when prop changes
   useEffect(() => {
@@ -44,7 +40,7 @@ export function EditableOrderCell({ locationId, currentOrder }: EditableOrderCel
       if (currentOrder !== null) {
         setIsSaving(true);
         try {
-          await removeOrder({ locationId, userEmail });
+          await removeOrder({ locationId });
         } catch (error) {
           console.error("Failed to remove order:", error);
           setValue(currentOrder?.toString() ?? "");
@@ -69,7 +65,7 @@ export function EditableOrderCell({ locationId, currentOrder }: EditableOrderCel
     if (parsed !== currentOrder) {
       setIsSaving(true);
       try {
-        await upsertOrder({ locationId, order: parsed, userEmail });
+        await upsertOrder({ locationId, order: parsed });
       } catch (error) {
         console.error("Failed to save order:", error);
         setValue(currentOrder?.toString() ?? "");
@@ -79,7 +75,7 @@ export function EditableOrderCell({ locationId, currentOrder }: EditableOrderCel
     }
 
     setIsEditing(false);
-  }, [value, currentOrder, locationId, userEmail, upsertOrder, removeOrder]);
+  }, [value, currentOrder, locationId, upsertOrder, removeOrder]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter") {

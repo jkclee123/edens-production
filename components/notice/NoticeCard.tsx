@@ -1,11 +1,8 @@
-"use client";
 
 import { useState, useCallback, useRef, useEffect } from "react";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import { Doc } from "@/convex/_generated/dataModel";
+import { useMutation } from "@/lib/data";
+import { Doc } from "@/lib/types/data";
 import { Button } from "@/components/ui/Button";
-import { useUserEmail } from "@/lib/hooks/useUserEmail";
 import { formatRelativeTime } from "@/lib/time";
 
 interface NoticeWithEdit extends Doc<"notices"> {
@@ -25,9 +22,8 @@ export function NoticeCard({ notice }: NoticeCardProps) {
   const [error, setError] = useState<string | null>(null);
   
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const updateNotice = useMutation(api.notices.update);
-  const deleteNotice = useMutation(api.notices.remove);
-  const userEmail = useUserEmail();
+  const updateNotice = useMutation("notices.update");
+  const deleteNotice = useMutation("notices.remove");
 
   // Focus textarea when entering edit mode
   useEffect(() => {
@@ -68,14 +64,14 @@ export function NoticeCard({ notice }: NoticeCardProps) {
     setError(null);
 
     try {
-      await updateNotice({ id: notice._id, content: trimmed, userEmail });
+      await updateNotice({ id: notice._id, content: trimmed });
       setIsEditing(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update notice");
     } finally {
       setIsUpdating(false);
     }
-  }, [editContent, notice._id, notice.content, updateNotice, userEmail]);
+  }, [editContent, notice._id, notice.content, updateNotice]);
 
   const handleDelete = useCallback(async () => {
     if (!window.confirm("真係要刪除呢個告示？")) {
@@ -86,13 +82,13 @@ export function NoticeCard({ notice }: NoticeCardProps) {
     setError(null);
 
     try {
-      await deleteNotice({ id: notice._id, userEmail });
+      await deleteNotice({ id: notice._id });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete notice");
     } finally {
       setIsDeleting(false);
     }
-  }, [notice._id, deleteNotice, userEmail]);
+  }, [notice._id, deleteNotice]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === "Escape") {

@@ -1,4 +1,3 @@
-"use client";
 
 import { AttendancePage, HoursPage } from "./attendance-hours";
 import { ProfilesPage } from "./profiles";

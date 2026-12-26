@@ -1,10 +1,7 @@
-"use client";
 
 import { useState, useCallback } from "react";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
+import { useMutation } from "@/lib/data";
 import { Button } from "@/components/ui/Button";
-import { useUserEmail } from "@/lib/hooks/useUserEmail";
 
 interface NoticeComposerProps {
   onSuccess?: () => void;
@@ -15,8 +12,7 @@ export function NoticeComposer({ onSuccess }: NoticeComposerProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   
-  const createNotice = useMutation(api.notices.create);
-  const userEmail = useUserEmail();
+  const createNotice = useMutation("notices.create");
 
   const handleSubmit = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,7 +27,7 @@ export function NoticeComposer({ onSuccess }: NoticeComposerProps) {
     setError(null);
 
     try {
-      await createNotice({ content: trimmed, userEmail });
+      await createNotice({ content: trimmed });
       setContent("");
       onSuccess?.();
     } catch (err) {
@@ -39,7 +35,7 @@ export function NoticeComposer({ onSuccess }: NoticeComposerProps) {
     } finally {
       setIsSubmitting(false);
     }
-  }, [content, createNotice, userEmail, onSuccess]);
+  }, [content, createNotice, onSuccess]);
 
   return (
     <form onSubmit={handleSubmit} className="card space-y-3">

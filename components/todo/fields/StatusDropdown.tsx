@@ -1,4 +1,3 @@
-"use client";
 
 import { TodoStatus, TodoStatusLabels, TodoStatusBadgeClasses } from "@/lib/types/todos";
 import { Dropdown } from "./Dropdown";

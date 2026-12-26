@@ -1,19 +1,13 @@
-"use client";
 
-import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { useEffect, useState } from "react";
 import { Button, Select } from "@/components/ui";
-import type { internal } from "@/convex/_generated/api";
-
-type Assignments = FunctionReturnType<typeof internal.cdfAssignments.list>;
-type Teacher = Assignments["teachers"][number];
-type Account = Assignments["users"][number];
-type Access = FunctionArgs<
-  typeof internal.cdfAssignments.updateAccountAccess
->["access"];
+type Teacher = { id: string; name: string; active: boolean };
+type Account = { id: string; name: string; email: string; isOwner: boolean; canEdit: boolean; teacherId: string | null };
+type Assignments = { revision: number; users: Account[]; teachers: Teacher[] };
+type Access = {kind: "unlinked"} | {kind: "editor"} | {kind: "teacher"; teacherId: string};
 
 async function responseError(response: Response) {
-  const result = await response.json().catch(() => null);
+  const result = await response.json().catch(() => null) as {error?:string} | null;
   return result?.error || "暫時未能處理 CDF 存取權限，請稍後再試。";
 }
 
@@ -127,7 +121,7 @@ export function CdfTeacherAssignments() {
           setError(await responseError(response));
           return;
         }
-        setAssignments(await response.json());
+        setAssignments(await response.json() as Assignments);
       } catch {
         if (!controller.signal.aborted) {
           setError("無法載入 CDF 存取權限，請稍後再試。");
@@ -173,7 +167,7 @@ export function CdfTeacherAssignments() {
         setError(await responseError(response));
         return;
       }
-      const { revision } = await response.json();
+      const { revision } = await response.json() as {revision:number};
       setAssignments({
         ...assignments,
         revision,

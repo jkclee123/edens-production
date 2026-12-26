@@ -1,7 +1,5 @@
-"use client";
 
-import { useQuery } from "convex/react";
-import { api } from "@/convex/_generated/api";
+import { useQuery } from "@/lib/data";
 import { TodoWithMeta } from "@/lib/types/todos";
 import { TodoRow } from "./TodoRow";
 
@@ -10,7 +8,7 @@ interface TodoTableProps {
 }
 
 export function TodoTable({ todos }: TodoTableProps) {
-  const users = useQuery(api.users.list, {});
+  const users = useQuery("users.list", {});
 
   return (
     <div className="overflow-x-auto">

@@ -1,12 +1,10 @@
-"use client";
 
-import Link from "next/link";
+import { Link } from "@tanstack/react-router";
 import {
   usePathname,
   useSearchParams,
-  useSelectedLayoutSegment,
-} from "next/navigation";
-import { useSession } from "next-auth/react";
+} from "@/lib/navigation";
+import { useSession } from "@/lib/session";
 import {
   CalendarCheck,
   CalendarDays,
@@ -99,7 +97,7 @@ export function CdfWorkspace({ children }: { children: ReactNode }) {
 }
 
 function SignedInWorkspace({ children }: { children: ReactNode }) {
-  const segment = useSelectedLayoutSegment();
+  const segment = usePathname().split("/")[2];
   const section: CdfSection =
     segment && Object.hasOwn(sections, segment)
       ? (segment as CdfSection)
@@ -179,7 +177,7 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
           return;
         }
         if (!response.ok) throw new Error();
-        const payload: SnapshotResponse = await response.json();
+        const payload = await response.json() as SnapshotResponse;
         if (active.signal.aborted) return;
         if (
           !known ||
@@ -220,11 +218,13 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onFocus = () => void refresh();
     void refresh();
+    window.addEventListener("cdf-change", onFocus);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
     const interval = window.setInterval(onFocus, 15_000);
     return () => {
       window.clearInterval(interval);
+      window.removeEventListener("cdf-change", onFocus);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
       read.current?.abort();
@@ -330,7 +330,7 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
       if (response.status === 409)
         throw new Error("紀錄已由其他操作更新，請關閉表單後重新開啟再編輯。");
       if (!response.ok) {
-        const payload = await response.json().catch(() => null);
+        const payload = await response.json().catch(() => null) as {error?: string} | null;
         throw new Error(
           typeof payload?.error === "string"
             ? displaySaveError(editor.snapshot.data, payload.error)
@@ -395,7 +395,7 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
         );
       }
       if (!response.ok) {
-        const payload = await response.json().catch(() => null);
+        const payload = await response.json().catch(() => null) as {error?: string} | null;
         throw new Error(
           typeof payload?.error === "string"
             ? displaySaveError(value.data, payload.error)
@@ -535,7 +535,7 @@ function CdfNavigation({ section }: { section: CdfSection }) {
           return (
             <li key={key} className="flex-auto @min-[32rem]:flex-none">
               <Link
-                href={`/cdf/${key}`}
+                to={`/cdf/${key}`}
                 aria-current={active ? "page" : undefined}
                 className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg text-[0.8125rem] font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent @min-[21rem]:flex-row @min-[21rem]:gap-1 @min-[32rem]:min-h-10 @min-[32rem]:gap-2 @min-[32rem]:px-3 @min-[32rem]:text-sm ${
                   active

@@ -1,7 +1,6 @@
-"use client";
 
 import { CalendarCheck, ChevronRight } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { totals, week as weekLessons } from "@/lib/cdf/engine";
 import { holidayName } from "@/lib/cdf/holidays";
@@ -296,7 +295,7 @@ function AttendanceStudent({ student }: { student: Student }) {
   return (
     <>
       <Link
-        href={`/cdf/students/${encodeURIComponent(student.id)}`}
+        to="/cdf/students/$personId" params={{personId:student.id}}
         className={rowNameClass}
       >
         {student.name}
@@ -461,7 +460,7 @@ export function HoursPage({
                 <tr key={teacher.id}>
                   <th scope="row" className={stickyRow}>
                     <Link
-                      href={`/cdf/teachers/${encodeURIComponent(teacher.id)}`}
+                      to="/cdf/teachers/$personId" params={{personId:teacher.id}}
                       className={rowNameClass}
                     >
                       {teacher.name}

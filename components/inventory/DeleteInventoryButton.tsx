@@ -1,10 +1,7 @@
-"use client";
 
 import { useState } from "react";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import { Id } from "@/convex/_generated/dataModel";
-import { useUserEmail } from "@/lib/hooks/useUserEmail";
+import { useMutation } from "@/lib/data";
+import { Id } from "@/lib/types/data";
 
 interface DeleteInventoryButtonProps {
   id: Id<"inventory">;
@@ -13,8 +10,7 @@ interface DeleteInventoryButtonProps {
 
 export function DeleteInventoryButton({ id, name }: DeleteInventoryButtonProps) {
   const [isPending, setIsPending] = useState(false);
-  const removeItem = useMutation(api.inventory.remove);
-  const userEmail = useUserEmail();
+  const removeItem = useMutation("inventory.remove");
 
   const handleDelete = async () => {
     if (!window.confirm(`真係要刪除 "${name}"？`)) {
@@ -23,7 +19,7 @@ export function DeleteInventoryButton({ id, name }: DeleteInventoryButtonProps) 
 
     setIsPending(true);
     try {
-      await removeItem({ id, userEmail });
+      await removeItem({ id });
     } catch (error) {
       console.error("Failed to delete item:", error);
     } finally {

@@ -1,0 +1,223 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { Miniflare } from "miniflare";
+import { betterAuth } from "better-auth/minimal";
+import { testUtils } from "better-auth/plugins";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { drizzle } from "drizzle-orm/d1";
+import * as schema from "../server/auth-schema.ts";
+
+test("built Worker serves protected routes and broadcasts after authenticated writes", async (t) => {
+  const baseURL = "https://crew.example";
+  const secret = crypto.randomUUID() + crypto.randomUUID();
+  const config = JSON.parse(readFileSync("dist/server/wrangler.json", "utf8"));
+  const files = [
+    "index.js",
+    ...readdirSync("dist/server/assets")
+      .filter((f) => f.endsWith(".js"))
+      .map((f) => "assets/" + f),
+  ];
+  const modules = Object.fromEntries(
+    files.map((file) => [
+      file,
+      { type: "esm", contents: readFileSync("dist/server/" + file, "utf8") },
+    ])
+  );
+  const mf = new Miniflare({
+    enableDevRegistry: false,
+    workers: [
+      {
+        config: {
+          name: "edens-test",
+          manifest: { mainModule: "index.js", modules },
+          compatibilityDate: config.compatibility_date,
+          compatibilityFlags: config.compatibility_flags,
+          env: {
+            DB: { type: "d1", id: "DB" },
+            PHOTOS: { type: "r2", name: "photos" },
+            EVENTS: {
+              type: "durable-object",
+              worker: "edens-test",
+              exportName: "CrewEvents",
+            },
+            BETTER_AUTH_URL: { type: "text", value: baseURL },
+            BETTER_AUTH_SECRET: { type: "text", value: secret },
+            AUTH_GOOGLE_ID: { type: "text", value: "mock" },
+            AUTH_GOOGLE_SECRET: { type: "text", value: "mock" },
+          },
+          exports: {
+            CrewEvents: { type: "durable-object", storage: "sqlite" },
+          },
+        },
+      },
+    ],
+  });
+  t.after(() => mf.dispose());
+  const db = await mf.getD1Database("DB");
+  for (const file of readdirSync("migrations")
+    .filter((name) => name.endsWith(".sql"))
+    .sort()) {
+    const sql = readFileSync("migrations/" + file, "utf8");
+    await db.batch(
+      sql
+        .split(";")
+        .filter((s) => s.trim())
+        .map((s) => db.prepare(s))
+    );
+  }
+  const get = (path, init) =>
+    mf.dispatchFetch(baseURL + path, { redirect: "manual", ...init });
+  const login = await get("/cdf/attendance?date=2026-12-24");
+  assert.equal(login.status, 307);
+  assert.equal(
+    new URL(login.headers.get("location"), baseURL).searchParams.get(
+      "callbackUrl"
+    ),
+    "/cdf/attendance?date=2026-12-24"
+  );
+  assert.equal((await get("/api/cdf")).status, 401);
+  assert.equal((await get("/guest/inventory")).status, 200);
+  const google = await get("/api/auth/sign-in/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: baseURL },
+    body: JSON.stringify({ provider: "google", callbackURL: "/todo" }),
+  });
+  assert.equal(google.status, 200);
+  assert.equal(
+    new URL((await google.json()).url).hostname,
+    "accounts.google.com"
+  );
+  const email = "member@example.org";
+  await db
+    .prepare("INSERT INTO crewEmails VALUES ('crew',1,?,?,1,0)")
+    .bind(email, email)
+    .run();
+  await db
+    .prepare("INSERT INTO users VALUES ('profile',1,?,?,'Member',NULL,1,1)")
+    .bind(email, email)
+    .run();
+  const auth = betterAuth({
+    baseURL,
+    secret,
+    database: drizzleAdapter(drizzle(db, { schema }), {
+      provider: "sqlite",
+      schema,
+    }),
+    plugins: [testUtils()],
+  });
+  const helpers = (await auth.$context).test;
+  const user = await helpers.saveUser(
+    helpers.createUser({ email, emailVerified: true })
+  );
+  const session = await helpers.login({ userId: user.id });
+  const headers = { Cookie: session.headers.get("cookie"), Origin: baseURL };
+  const page = await get("/todo", { headers });
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /待辦事項/);
+  const post = (path, body, origin = baseURL) =>
+    get(path, {
+      method: "POST",
+      headers: {
+        ...headers,
+        Origin: origin,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+  const create = "/api/data/todos.create";
+  assert.equal(
+    (await post(create, { name: "Wrong origin" }, "https://outside.example"))
+      .status,
+    403
+  );
+  const connection = await get("/api/events", {
+    headers: { ...headers, Upgrade: "websocket" },
+  });
+  assert.equal(connection.status, 101);
+  const socket = connection.webSocket;
+  socket.accept();
+  const signal = new Promise((resolve, reject) => {
+    const timeout = setTimeout(
+      () => reject(new Error("No invalidation received")),
+      4000
+    );
+    socket.addEventListener(
+      "message",
+      (e) => {
+        clearTimeout(timeout);
+        resolve(e.data);
+      },
+      { once: true }
+    );
+  });
+  const saved = await post(create, {
+    name: "Worker smoke test",
+    userEmail: "other@example.org",
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(await signal, "changed");
+  socket.close();
+  const list = await (await post("/api/data/todos.list", {})).json();
+  assert.equal(list.groups.NOT_STARTED[0].createdByUserId, "profile");
+  for (const path of [
+    "/inventory",
+    "/notice",
+    "/settings/profile",
+    "/settings/locations",
+    "/settings/location-order",
+    "/cdf/attendance",
+    "/cdf/schedule",
+    "/cdf/hours",
+    "/cdf/students/S1",
+    "/cdf/teachers/T1",
+  ]) {
+    const response = await get(path, { headers });
+    assert.equal(response.status, 200, path);
+    await response.text();
+  }
+  const id = list.groups.NOT_STARTED[0]._id;
+  const upload = await (
+    await post("/api/data/todos.generateUploadUrl", {})
+  ).json();
+  const photo = readFileSync("public/icons/icon-192.png");
+  const uploaded = await get(upload, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "image/png" },
+    body: photo,
+  });
+  const { storageId } = await uploaded.json();
+  assert.equal(
+    (await post("/api/data/todos.setPhoto", { id, storageId })).status,
+    200
+  );
+  assert.equal((await get(upload)).status, 401);
+  const received = await get(upload, { headers });
+  assert.equal(received.status, 200);
+  assert.deepEqual(Buffer.from(await received.arrayBuffer()), photo);
+  assert.equal((await post("/api/data/todos.removePhoto", { id })).status, 200);
+  assert.equal((await get(upload, { headers })).status, 404);
+  const abandoned = await (
+    await post("/api/data/todos.generateUploadUrl", {})
+  ).json();
+  const unused = await get(abandoned, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "image/png" },
+    body: photo,
+  });
+  const { storageId: unusedId } = await unused.json();
+  await db
+    .prepare("UPDATE todoPhotoUploads SET expiresAt=0 WHERE photoId=?")
+    .bind(unusedId)
+    .run();
+  const bucket = await mf.getR2Bucket("PHOTOS");
+  assert.ok(await bucket.head(unusedId));
+  const worker = await mf.getWorker();
+  await worker.scheduled({ cron: "0 23 * * *", scheduledTime: Date.now() });
+  assert.equal(await bucket.head(unusedId), null);
+  const push = await post("/api/push", { operation: "pushSettings" });
+  assert.equal(push.status, 200);
+  assert.equal((await push.json()).todo, false);
+  await db.prepare("DELETE FROM crewEmails").run();
+  assert.equal((await post("/api/data/todos.list", {})).status, 401);
+});

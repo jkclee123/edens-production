@@ -1,6 +1,5 @@
-"use client";
 
-import { Doc } from "@/convex/_generated/dataModel";
+import { Doc } from "@/lib/types/data";
 import {
   Table,
   TableHeader,

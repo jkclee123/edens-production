@@ -1,116 +1,36 @@
 # Eden's Production
 
-A production management web app for Eden's crew, built with Bun, Next.js (App Router), and Convex.
+The crew app runs on Cloudflare Workers with TanStack Start, React, TypeScript, Vite and Tailwind CSS. Better Auth uses Google OAuth and a Drizzle adapter for D1. Crew and CDF operations use prepared D1 queries. Todo photos live in a private R2 bucket. The CrewEvents Durable Object sends invalidation signals to signed-in clients, which refetch through TanStack Query or the CDF revision API.
 
-## Features
+## Local development
 
-- 🔐 **Google-only login** with email allowlist gating
-- 📦 **Inventory management** with in-place editing, grouping by location
-- 🗂️ **Location ordering** per-user customization
-- 📋 **Notice board** with creator-only edit/delete permissions
-- **CDF** with attendance, weekly schedules, teaching hours and rosters at `/cdf`
+Use Bun 1.5.0 and Node 24. Install the dependencies and apply the migrations to local D1.
 
-## Tech Stack
-
-- **Runtime**: Bun 1.x
-- **Framework**: Next.js 15 (App Router)
-- **Backend**: Convex
-- **Auth**: Auth.js / NextAuth (Google OAuth)
-- **Styling**: Tailwind CSS 4
-- **Deployment**: Vercel + Convex Cloud
-
-## Prerequisites
-
-- [Bun](https://bun.sh) 1.x
-- A [Convex](https://convex.dev) account
-- A Google Cloud OAuth client
-- A [Vercel](https://vercel.com) account (for deployment)
-
-## Getting Started
-
-### 1. Install dependencies
-
-```bash
-bun install
+```sh
+bun install --frozen-lockfile
+bun run db:local
+cp .dev.vars.example .dev.vars
 ```
 
-### 2. Set up environment variables
+Set `BETTER_AUTH_URL` to the local origin, normally `http://localhost:5173`. Generate a long random `BETTER_AUTH_SECRET` with `openssl rand -base64 32`. Set `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` for a Google web client that allows the redirect URI `http://localhost:5173/api/auth/callback/google`. Register the HTTPS equivalent for each deployment origin. Keep all credentials outside the repository.
 
-Copy `.env.example` to `.env.local` and fill in the values:
+For a new database, add a crew member using their verified Google address. Replace both sample addresses and use the lowercase, trimmed address in the normalized column. Skip this step when importing a snapshot.
 
-```bash
-cp .env.example .env.local
+```sh
+bun x wrangler d1 execute DB --local --command "INSERT INTO crewEmails (_id,_creationTime,email,normalizedEmail,createdAt) VALUES (lower(hex(randomblob(16))),unixepoch()*1000,'crew@example.org','crew@example.org',unixepoch()*1000)"
+bun run dev
 ```
 
-Required environment variables:
+The first successful sign-in creates a profile. An imported profile retains its ID and display name. Crew membership is checked on every protected request. Removing an address from the allowlist blocks existing sessions. The guest page at `/guest/inventory` exposes item names, locations, remarks and the cached daily verse. Quantities, authorship, private ordering and write operations require membership.
 
-- `NEXT_PUBLIC_CONVEX_URL` - Your Convex deployment URL
-- `AUTH_SECRET` - A random secret for Auth.js
-- `AUTH_GOOGLE_ID` - Google OAuth client ID
-- `AUTH_GOOGLE_SECRET` - Google OAuth client secret
-- `NEXTAUTH_URL` - Your app URL (e.g., `http://localhost:3000`)
+## Checks
 
-### 3. Set up Convex
+- `bun run check` builds the app, checks types and runs the unit, database and Worker tests.
+- `bun run test` runs Bun and the Node CDF engine tests.
+- `bun run test:worker` exercises the built bundle under workerd with isolated D1, R2, WebSockets and a test session. Run the build first.
+- `bun run preview` serves the production bundle locally.
 
-```bash
-bunx convex dev
-```
-
-This will:
-- Create your Convex deployment
-- Generate the Convex URL (add to `.env.local`)
-- Start syncing your schema and functions
-
-### 4. Set up Google OAuth
-
-1. Go to [Google Cloud Console](https://console.cloud.google.com)
-2. Create or select a project
-3. Enable Google+ API
-4. Create OAuth 2.0 credentials
-5. Add authorized redirect URIs:
-   - Local: `http://localhost:3000/api/auth/callback/google`
-   - Production: `https://your-domain.com/api/auth/callback/google`
-
-### 5. Seed initial data
-
-Use the Convex dashboard or the internal crew management functions to add approved crew. The CDF owner configured in `lib/cdf/editor.ts` manages each account’s CDF access in Account Settings.
-
-```bash
-bunx convex run crewEmails:add '{"email":"crew@example.org"}'
-```
-
-### 6. Run the development server
-
-```bash
-bun dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-## Project Structure
-
-```
-├── app/                    # Next.js App Router pages
-│   ├── (app)/             # Protected app routes
-│   │   ├── inventory/     # Inventory management
-│   │   ├── notice/        # Notice board
-│   │   └── settings/      # User settings
-│   └── (auth)/            # Auth routes
-│       ├── login/         # Login page
-│       └── unauthorized/  # Unauthorized access page
-├── components/            # Shared React components
-│   ├── ui/               # UI primitives
-│   ├── inventory/        # Inventory-specific components
-│   ├── notice/           # Notice-specific components
-│   └── locationOrder/    # Location order components
-├── convex/               # Convex backend
-│   ├── schema.ts         # Database schema
-│   ├── _auth.ts          # Auth helpers
-│   └── *.ts              # Queries & mutations
-├── lib/                  # Shared utilities
-├── scripts/              # CLI scripts
-└── specs/                # Feature specifications
-```
+The route generator maintains `src/routeTree.gen.ts`. Add or change pages in `src/routes`. Server code lives under `worker` and `server`. Apply schema changes through numbered SQL files in `migrations`.
 
 ## CDF administration
 
@@ -128,61 +48,45 @@ The editor and assigned teachers can mark **假期** or **天氣** for one stude
 
 Recurring lessons skip Hong Kong festival and substitute holidays, including festivals falling on Sundays. Ordinary Sunday lessons continue. The timetable shows the holiday name. Saved lessons and marks remain visible, with zero teaching hours on those dates for both saved lessons and imported totals. The local calendar uses the [2026 gazette](https://www.info.gov.hk/gia/general/202505/16/P2025051300353.htm) and the [2027 gazette](https://www.info.gov.hk/gia/general/202605/15/P2026051400300p.htm).
 
-### Attendance reminders
+## Notifications
 
-Only the CDF owner on the crew allowlist can enable **CDF 點名提醒** in Account Settings (`/settings/profile`). Enable it on each device, allow notifications and select **發送測試通知**. On iPhone or iPad, use iOS or iPadOS 18.4 or later and open the app from the Home Screen. The browser must support Declarative Web Push through `window.pushManager`. Notifications bypass the offline service worker.
+Enable reminders in Account Settings on each device. On iPhone or iPad, add the site to the Home Screen in Safari and launch it there. The device can receive todo reminders and, for the allowlisted owner, CDF attendance reminders independently. Signing out unsubscribes the device. The service worker caches only the public offline page. Push messages omit task and student names.
 
-Convex checks for incomplete lessons at 19:30 on weekdays and 15:30 on weekends in Hong Kong. The alert shows the number of lessons and opens the original date's roll call. No names appear on the lock screen. Signing out disables reminders on that device.
+Configure `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY` and `WEB_PUSH_SUBJECT` in the Worker. Use a contact URL or mailto address for the subject. Generate a fresh key pair for a new environment with `bun x web-push generate-vapid-keys`. Keep the original production pair if retaining existing subscriptions on the same origin. Test with the settings page before switching schedules.
 
-Set `CDF_APP_ORIGIN` to the installed app's HTTPS origin in Convex. Generate one VAPID key pair per environment with `web-push` and store it as `WEB_PUSH_PUBLIC_KEY` and `WEB_PUSH_PRIVATE_KEY` in Convex. Set `WEB_PUSH_SUBJECT` to an HTTPS contact URL or a `mailto:` address. Keep the private key out of client configuration. Changing the key pair requires devices to subscribe again.
+| Hong Kong time | Worker cron in UTC | Recipients |
+| --- | --- | --- |
+| Daily 07:00 | `0 23 * * *` | Assignees with active, unfinished tasks due for a reminder today |
+| Weekdays 19:30 | `30 11 * * MON-FRI` | Owner when attendance is incomplete |
+| Weekends 15:30 | `30 7 * * SAT,SUN` | Owner when attendance is incomplete |
 
-### Deployment and data import
+D1 claims each device and reminder type once per Hong Kong date before delivery. A provider timeout may still mean the push arrived, so the job does not retry that claim. A 404 or 410 removes the expired subscription.
 
-Deploy the Convex functions and schema before releasing the updated web app.
+## Cloudflare environments
 
-Use a different random `CDF_SERVER_KEY` for each environment. Set the same value in the Next.js server environment and its matching Convex deployment. The Next.js route derives identity from the signed-in session. Convex checks the crew allowlist on every read and write. The server key and the separate Convex deploy key must stay private.
-
-Run `bun run test:cdf` with Bun and Node 24 for synthetic migration, permissions, attendance, scheduling, and editing tests. Keep student data outside the repository. Use synthetic records for development.
-
-For a one-time import, back up the target database first. Supply the directory containing the six JSONL files. Set `CDF_CONVEX_URL` and the matching `CONVEX_DEPLOY_KEY` in the administrator's environment for the two remote commands.
+Create separate GitHub environments named `staging` and `production`. Each needs the variables `CLOUDFLARE_ACCOUNT_ID` and `D1_DATABASE_ID`, plus the secret `CLOUDFLARE_API_TOKEN`. The deployment script uses the same environment variables locally. Provision the D1 database and private R2 bucket once per environment. For example, to prepare staging, run the following under the intended Cloudflare account.
 
 ```sh
-node scripts/migrate-cdf.mjs "$CDF_DATA_DIR" --check-source
-node scripts/migrate-cdf.mjs "$CDF_DATA_DIR" --apply
-node scripts/migrate-cdf.mjs "$CDF_DATA_DIR" --reconcile
+export EDENS_TARGET=staging
+bun x wrangler d1 create "edens-$EDENS_TARGET"
+bun x wrangler r2 bucket create "edens-$EDENS_TARGET-photos"
 ```
 
-The import is atomic and refuses to overwrite different records. Reconcile before editing begins. After that, Convex is authoritative and the old files are an archive. Dates and times follow Asia/Hong_Kong. Edits to the weekly schedule preserve existing dated lessons.
+Set `D1_DATABASE_ID` to the returned database UUID. The Worker and database names are `edens-staging` and `edens-production` respectively for each environment. Configure all seven values listed in `.dev.vars.example` as Worker secrets on the matching Worker using the dashboard or Wrangler. Use independent OAuth secrets, session secrets and push keys for staging. Set the correct public origin before testing sign-in.
 
-## Deployment
+The GitHub workflow verifies pull requests and main pushes. Dispatch **Verify and deploy Workers** to deploy. Only main can deploy production. Staging has no cron triggers. Production schedules are enabled only when the workflow's reminder option is checked, or locally with `ENABLE_CRONS=true bun run deploy`. Keep that option checked on subsequent releases once production reminders are active. The deployment command builds, applies migrations and deploys the generated Worker and client assets together. It does not import snapshots.
 
-### Deploy Convex
+## Rehearsal and production cutover
 
-```bash
-bunx convex deploy
-```
+1. Export the selected Convex deployment using its existing CLI with `convex export --include-file-storage --path snapshot.zip`. Confirm the source environment. Unzip it into a private directory outside the repository. Keep exports, import logs and temporary SQL private.
+2. Run `bun run import:snapshot /path/to/export --check` from the repository root. The script expects all 18 source tables and metadata for linked files. It validates relationships, CDF records and photo checksums, and reports table counts and monthly hours. It leaves subscriptions disabled unless `--same-origin-and-vapid` is appended. Use that option only when the installation origin and key pair both stay unchanged. A changed origin requires installing the PWA there and opting in again.
+3. For an isolated local rehearsal, apply `bun run db:local`, then run `bun run import:snapshot /path/to/export --local`. For a remote rehearsal, use the staging environment, run `bun run build`, `bun run db:remote` and `bun run import:snapshot /path/to/export --remote`. Use a fresh database and private bucket. The importer refuses nonempty application tables, verifies uploaded photos by downloading them, then imports rows and checks counts. If interrupted, inspect both resources before retrying. Use fresh resources for another rehearsal.
+4. Verify Google sign-in and denial, profile and teacher permissions, a two-device edit, task photos, attendance and monthly totals. Test an actual push and its destination after signing out and back in. Staging must use synthetic or appropriately authorized data.
+5. Before merging, disconnect Vercel's automatic production build for this repository. Keep the old release available for rollback. Freeze old writes, stop both old reminder jobs, export again, then repeat the verified import against empty production resources. Use the production Worker origin and Google callback. Switch traffic only after checking the production build, access rules and counts. Everyone signs in again.
+6. Enable the new production schedules, verify delivery and resume writes. Revoke the legacy Mailtrap and deployment credentials after the rollback window. Remove private rehearsal data when finished.
 
-### Deploy to Vercel
-
-1. Push to GitHub
-2. Import in Vercel
-3. Set environment variables in Vercel dashboard
-4. Deploy!
-
-## Development
-
-### Commands
-
-| Command | Description |
-|---------|-------------|
-| `bun dev` | Start Next.js dev server |
-| `bun build` | Build for production |
-| `bun start` | Start production server |
-| `bun lint` | Run ESLint |
-| `bun run convex:dev` | Start Convex dev server |
-| `bun run convex:deploy` | Deploy Convex to production |
+For rollback before reopening writes, disable Worker cron triggers, restore the previous origin, then resume the previous jobs. After D1 has accepted writes, freeze changes and reconcile the new rows and R2 objects before returning to the old system. Switching traffic alone would lose those changes.
 
 ## License
 
 Private - Eden's Production
-

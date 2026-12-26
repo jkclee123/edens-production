@@ -1,12 +1,9 @@
-"use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import { Id, Doc } from "@/convex/_generated/dataModel";
+import { useNavigate } from "@tanstack/react-router";
+import { useMutation } from "@/lib/data";
+import { Id, Doc } from "@/lib/types/data";
 import { Button } from "@/components/ui/Button";
-import { useUserEmail } from "@/lib/hooks/useUserEmail";
 import { useToast, getErrorMessage } from "@/components/ui/Toast";
 
 interface InventoryToolbarProps {
@@ -30,9 +27,8 @@ export function InventoryToolbar({
 }: InventoryToolbarProps) {
   const [isAdding, setIsAdding] = useState(false);
   const [localSearch, setLocalSearch] = useState(search);
-  const router = useRouter();
-  const createItem = useMutation(api.inventory.create);
-  const userEmail = useUserEmail();
+  const navigate = useNavigate();
+  const createItem = useMutation("inventory.create");
   const { error: showError } = useToast();
 
   // Sync local search with external search prop
@@ -55,7 +51,7 @@ export function InventoryToolbar({
     setIsAdding(true);
     try {
       // Create with defaults: name="", qty=1, location=null
-      await createItem({ userEmail });
+      await createItem({});
     } catch (error) {
       showError(getErrorMessage(error));
     } finally {
@@ -163,7 +159,7 @@ export function InventoryToolbar({
 
           {/* Location Settings button */}
           <Button
-            onClick={() => router.push("/settings/locations")}
+            onClick={() => navigate({ to: "/settings/locations" })}
             className="flex-1"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">

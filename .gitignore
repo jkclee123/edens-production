@@ -12,12 +12,6 @@ bun.lockb
 /coverage
 *.log
 
-# Next.js
-/.next/
-/out/
-next-env.d.ts
-/.swc/
-
 # Production
 /build
 /dist
@@ -50,14 +44,8 @@ yarn-error.log*
 .envrc
 .direnv/
 
-# Vercel
-.vercel
-
 # TypeScript
 *.tsbuildinfo
-
-# Convex
-.convex/
 
 # IDE
 .vscode/
@@ -108,3 +96,10 @@ Thumbs.db
 # User
 temp/
 
+
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.tanstack/
+.snapshots/

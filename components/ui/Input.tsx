@@ -1,4 +1,3 @@
-"use client";
 
 import { forwardRef, useId, type InputHTMLAttributes } from "react";
 

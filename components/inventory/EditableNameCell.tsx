@@ -1,10 +1,7 @@
-"use client";
 
 import { useState, useRef, useEffect } from "react";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import { Id } from "@/convex/_generated/dataModel";
-import { useUserEmail } from "@/lib/hooks/useUserEmail";
+import { useMutation } from "@/lib/data";
+import { Id } from "@/lib/types/data";
 
 interface EditableNameCellProps {
   id: Id<"inventory">;
@@ -16,8 +13,7 @@ export function EditableNameCell({ id, name }: EditableNameCellProps) {
   const [value, setValue] = useState(name);
   const [isPending, setIsPending] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const updateName = useMutation(api.inventory.updateName);
-  const userEmail = useUserEmail();
+  const updateName = useMutation("inventory.updateName");
 
   // Sync local value with prop when not editing
   useEffect(() => {
@@ -42,7 +38,7 @@ export function EditableNameCell({ id, name }: EditableNameCellProps) {
 
     setIsPending(true);
     try {
-      await updateName({ id, name: value, userEmail });
+      await updateName({ id, name: value });
     } catch (error) {
       // Revert on error
       setValue(name);
