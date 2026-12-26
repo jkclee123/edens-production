@@ -123,7 +123,7 @@ export function TodoRow({ todo, users, onReminderFocusChange }: TodoRowProps) {
         </td>
 
         {/* Priority */}
-        <td className="px-1 py-1.5 whitespace-nowrap">
+        <td className="px-1 py-1.5 whitespace-nowrap @max-[21rem]:px-0.5">
           <select
             value={todo.priority ?? ""}
             onChange={(e) =>
@@ -133,7 +133,7 @@ export function TodoRow({ todo, users, onReminderFocusChange }: TodoRowProps) {
               })
             }
             disabled={isUpdating}
-            className={`w-full truncate appearance-none border-0 bg-transparent px-1.5 py-1 text-sm cursor-pointer transition-colors hover:bg-surface-elevated/50 focus:outline-none focus:bg-surface-elevated/50 disabled:opacity-50 disabled:cursor-not-allowed ${
+            className={`w-full truncate appearance-none border-0 bg-transparent px-1.5 @max-[23.5rem]:px-0.5 @max-[21rem]:px-0 py-1 text-sm cursor-pointer transition-colors hover:bg-surface-elevated/50 focus:outline-none focus:bg-surface-elevated/50 disabled:opacity-50 disabled:cursor-not-allowed ${
               todo.priority
                 ? TodoPriorityClasses[todo.priority as TodoPriority]
                 : "text-text-muted"
@@ -175,8 +175,8 @@ export function TodoRow({ todo, users, onReminderFocusChange }: TodoRowProps) {
           </select>
         </td>
 
-        {/* Reminder */}
-        <td className="px-1 py-1.5">
+        {/* Leave space for the delete button next to the narrow actions column. */}
+        <td className="py-1.5 pl-1 pr-5">
           <DatePicker
             value={todo.reminderDate}
             time={todo.reminderTime}

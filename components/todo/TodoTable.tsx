@@ -20,18 +20,30 @@ export function TodoTable({ todos }: TodoTableProps) {
     : todos;
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-xl table-fixed text-sm lg:text-base">
+    <div className="@container overflow-x-auto">
+      {/* The old percentage columns shared 72 parts on mobile and 101 on desktop.
+          Base their widths on the scrollport so the wider reminder cannot expand them. */}
+      <table
+        className="table-fixed text-sm lg:text-base
+          [--todo-unit:calc(max(36rem,100cqw)/72)]
+          [--todo-front-unit:min(var(--todo-unit),calc((100cqw-2px)/47))]
+          [--todo-reminder:max(9rem,calc(13*var(--todo-unit)))]
+          w-[calc(47*var(--todo-front-unit)+12*var(--todo-unit)+var(--todo-reminder))]
+          lg:[--todo-unit:calc(100cqw/101)]
+          lg:[--todo-front-unit:var(--todo-unit)]
+          lg:[--todo-reminder:max(9rem,calc(12*var(--todo-unit)))]
+          lg:w-[calc(89*var(--todo-unit)+var(--todo-reminder))]"
+      >
         <colgroup>
-          <col className="w-[2%]" />
-          <col className="w-[12%] lg:w-[26%]" />
-          <col className="w-[12%] lg:w-[21%]" />
-          <col className="w-[7%] lg:w-[6%]" />
-          <col className="w-[6%] lg:w-[10%]" />
-          <col className="w-[8%] lg:w-[10%]" />
-          <col className="w-[10%] lg:w-[12%]" />
-          <col className="w-[13%] lg:w-[12%]" />
-          <col className="w-[2%]" />
+          <col className="w-[calc(2*var(--todo-front-unit))]" />
+          <col className="w-[calc(12*var(--todo-front-unit))] lg:w-[calc(26*var(--todo-front-unit))]" />
+          <col className="w-[calc(12*var(--todo-front-unit))] lg:w-[calc(21*var(--todo-front-unit))]" />
+          <col className="w-[calc(7*var(--todo-front-unit))] lg:w-[calc(6*var(--todo-front-unit))]" />
+          <col className="w-[calc(6*var(--todo-front-unit))] lg:w-[calc(10*var(--todo-front-unit))]" />
+          <col className="w-[calc(8*var(--todo-front-unit))] lg:w-[calc(10*var(--todo-front-unit))]" />
+          <col className="w-[calc(10*var(--todo-unit))] lg:w-[calc(12*var(--todo-unit))]" />
+          <col />
+          <col className="w-[calc(2*var(--todo-unit))]" />
         </colgroup>
         <thead className="border-b border-border bg-surface">
           <tr className="text-left text-sm lg:text-base font-bold tracking-wider text-text-muted">

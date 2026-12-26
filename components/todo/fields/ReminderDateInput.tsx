@@ -55,9 +55,7 @@ export function ReminderDateInput({
       >
         {reminder ? (
           <>
-            <span className={compact ? "block" : undefined}>
-              {compact ? date : `${value.slice(0, 4)}年${date}`}
-            </span>{" "}
+            <span>{compact ? date : `${value.slice(0, 4)}年${date}`}</span>{" "}
             <span className="tabular-nums">{reminder.reminderTime}</span>
           </>
         ) : (

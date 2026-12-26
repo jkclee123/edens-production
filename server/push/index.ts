@@ -22,6 +22,54 @@ type Device = {
   cdf_enabled: number;
 };
 
+type DueTodo = { email: string; name: string };
+
+const dueTodos = `SELECT users.normalizedEmail AS email, todos.name,
+                        todos.createdAt, todos._id
+                 FROM todos
+                 JOIN users ON users._id = todos.assigneeId
+                 JOIN crewEmails ON crewEmails.normalizedEmail = users.normalizedEmail
+                 WHERE todos.isActive = 1 AND todos.status <> 'DONE'
+                   AND todos.assigneeId IS NOT NULL
+                   AND COALESCE(todos.reminderTime, '07:00') = ?
+                   AND todos.reminderDate >= ? AND todos.reminderDate < ?`;
+
+function todoReminderBodies(todos: DueTodo[]) {
+  // Apple includes two copies of the body. Leave room for metadata and encryption.
+  const maxBytes = 1500;
+  const encoder = new TextEncoder();
+  const escapedBytes = (value: string) =>
+    encoder.encode(JSON.stringify(value)).byteLength - 2;
+  const ellipsis = "…";
+  const bodies = new Map<string, { text: string; remaining: number }>();
+  for (const { email, name } of todos) {
+    let body = bodies.get(email);
+    if (!body) {
+      body = { text: "", remaining: maxBytes - escapedBytes(ellipsis) };
+      bodies.set(email, body);
+    }
+    if (body.remaining < 0) continue;
+
+    const line =
+      (body.text ? "\n" : "") + name.replace(/[\r\n\u2028\u2029]+/g, " ");
+    const size = escapedBytes(line);
+    if (size <= body.remaining) {
+      body.text += line;
+      body.remaining -= size;
+      continue;
+    }
+    for (const character of line) {
+      const size = escapedBytes(character);
+      if (size > body.remaining) break;
+      body.text += character;
+      body.remaining -= size;
+    }
+    body.text += ellipsis;
+    body.remaining = -1;
+  }
+  return bodies;
+}
+
 const endpointField = z.string().max(4096);
 const kindField = z.enum(["todo", "cdf"]);
 const authKey = /^[A-Za-z0-9_-]{22}$/;
@@ -344,29 +392,19 @@ export async function scheduledPush(
 
   const { date, time, start, end } = hongKongDay(scheduledTime);
   const db = env.DB;
-  let devices: Device[];
-  let message: { title: string; body: string; path: string };
+  let deliveries: { device: Device; title: string; body: string; path: string }[];
   // Claim before sending since a timed-out provider request may already have been accepted.
   if (cron === "* * * * *") {
     // Honor the previous Worker's daily claim at the legacy device time.
     const token = crypto.randomUUID();
-    const [, claimed] = await db.batch<Device>([
+    const [, claimed, due] = await db.batch([
       db
         .prepare(
           `INSERT INTO push_todo_claims (subscription_id, scheduled_minute, token)
          SELECT id, ?, ? FROM push_subscriptions
          WHERE todo_enabled = 1
            AND (last_todo_reminder_date IS NOT ? OR todo_time <> ?)
-           AND email IN (
-             SELECT users.normalizedEmail
-             FROM todos
-             JOIN users ON users._id = todos.assigneeId
-             JOIN crewEmails ON crewEmails.normalizedEmail = users.normalizedEmail
-             WHERE todos.isActive = 1 AND todos.status <> 'DONE'
-               AND todos.assigneeId IS NOT NULL
-               AND COALESCE(todos.reminderTime, '07:00') = ?
-               AND todos.reminderDate >= ? AND todos.reminderDate < ?
-           )
+           AND email IN (SELECT email FROM (${dueTodos}))
          ON CONFLICT (subscription_id, scheduled_minute) DO NOTHING`
         )
         .bind(
@@ -385,13 +423,27 @@ export async function scheduledPush(
          WHERE claim.token = ?`
         )
         .bind(token),
+      db
+        .prepare(
+          `SELECT email, name FROM (${dueTodos}) AS due
+           WHERE EXISTS (
+             SELECT 1 FROM push_todo_claims AS claim
+             JOIN push_subscriptions AS subscription ON subscription.id = claim.subscription_id
+             WHERE claim.token = ? AND subscription.email = due.email
+           )
+           ORDER BY due.createdAt, due._id`
+        )
+        .bind(time, start, end, token),
     ]);
-    devices = claimed.results;
-    message = {
-      title: "待辦事項提醒",
-      body: "你有待辦事項需要在今天跟進。",
-      path: "/todo",
-    };
+    const bodies = todoReminderBodies(due.results as DueTodo[]);
+    deliveries = (claimed.results as (Device & { email: string })[]).flatMap(
+      (device) => {
+        const body = bodies.get(device.email);
+        return body
+          ? [{ device, title: "喂靚仔，", body: body.text, path: "/todo" }]
+          : [];
+      }
+    );
   } else {
     const count = await countIncomplete(db, date);
     if (count === 0) return;
@@ -405,28 +457,20 @@ export async function scheduledPush(
       )
       .bind(date, CDF_OWNER_EMAIL, date)
       .all<Device>();
-    devices = claim.results;
-    message = {
+    deliveries = claim.results.map((device) => ({
+      device,
       title: "CDF 點名提醒",
       body: `今日有 ${count} 堂課尚未完成點名。`,
       path: `/cdf/attendance?date=${date}`,
-    };
+    }));
   }
 
-  for (let index = 0; index < devices.length; index += 6) {
+  for (let index = 0; index < deliveries.length; index += 6) {
     await Promise.all(
-      devices
+      deliveries
         .slice(index, index + 6)
-        .map((device) =>
-          deliver(
-            env,
-            config,
-            device,
-            message.title,
-            message.body,
-            message.path,
-            3 * 60 * 60
-          )
+        .map(({ device, title, body, path }) =>
+          deliver(env, config, device, title, body, path, 3 * 60 * 60)
         )
     );
   }

@@ -8,6 +8,7 @@ import { testUtils } from "better-auth/plugins";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { drizzle } from "drizzle-orm/d1";
 import { generateVAPIDKeys } from "web-push";
+import { decrypt } from "http_ece";
 import * as schema from "../server/auth-schema.ts";
 
 test("built Worker serves protected routes and broadcasts after authenticated writes", async (t) => {
@@ -15,6 +16,14 @@ test("built Worker serves protected routes and broadcasts after authenticated wr
   const secret = crypto.randomUUID() + crypto.randomUUID();
   const vapid = generateVAPIDKeys();
   const pushDeliveries = [];
+  const pushKeys = new Map();
+  const subscriptionFor = (endpoint) => {
+    const privateKey = createECDH("prime256v1");
+    const p256dh = privateKey.generateKeys().toString("base64url");
+    const auth = randomBytes(16).toString("base64url");
+    pushKeys.set(endpoint, { privateKey, authSecret: auth });
+    return { endpoint, keys: { auth, p256dh } };
+  };
   const config = JSON.parse(readFileSync("dist/server/wrangler.json", "utf8"));
   const files = [
     "index.js",
@@ -36,11 +45,15 @@ test("built Worker serves protected routes and broadcasts after authenticated wr
           outboundService: {
             type: "fetcher",
             async handler(request) {
+              const encrypted = Buffer.from(await request.arrayBuffer());
               pushDeliveries.push({
                 url: request.url,
                 method: request.method,
                 encoding: request.headers.get("content-encoding"),
-                size: (await request.arrayBuffer()).byteLength,
+                size: encrypted.byteLength,
+                payload: JSON.parse(
+                  decrypt(encrypted, pushKeys.get(request.url))
+                ),
               });
               return new Response(null, { status: 201 });
             },
@@ -268,15 +281,7 @@ test("built Worker serves protected routes and broadcasts after authenticated wr
       await post("/api/push", {
         operation: "pushSubscribe",
         kind: "todo",
-        subscription: {
-          endpoint,
-          keys: {
-            auth: randomBytes(16).toString("base64url"),
-            p256dh: createECDH("prime256v1")
-              .generateKeys()
-              .toString("base64url"),
-          },
-        },
+        subscription: subscriptionFor(endpoint),
       })
     ).status,
     200
@@ -299,24 +304,130 @@ test("built Worker serves protected routes and broadcasts after authenticated wr
     (await (await post("/api/data/todos.getById", { id })).json()).reminderTime,
     "21:06"
   );
+  const otherEmail = "other@example.org";
+  const appleEndpoint = "https://web.push.apple.com/second-device";
+  const otherEndpoint = "https://fcm.googleapis.com/fcm/send/other-device";
+  assert.equal(
+    (
+      await post("/api/push", {
+        operation: "pushSubscribe",
+        kind: "todo",
+        subscription: subscriptionFor(appleEndpoint),
+      })
+    ).status,
+    200
+  );
+  const otherSubscription = subscriptionFor(otherEndpoint);
+  const seedTodo = (
+    todoId,
+    name,
+    assigneeId,
+    time,
+    status = "NOT_STARTED",
+    active = 1
+  ) =>
+    db
+      .prepare(
+        `INSERT INTO todos (
+          _id, _creationTime, name, status, reminderDate, reminderTime,
+          assigneeId, isActive, createdAt, updatedAt, createdByUserId, createdByEmail
+        ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, 1, 1, 'profile', ?)`
+      )
+      .bind(
+        todoId,
+        name,
+        status,
+        reminderDate,
+        time,
+        assigneeId,
+        active,
+        email
+      );
+  const oversized = '"🧪\\'.repeat(125);
+  await db.batch([
+    db
+      .prepare("INSERT INTO crewEmails VALUES ('other-crew',1,?,?,1,0)")
+      .bind(otherEmail, otherEmail),
+    db
+      .prepare(
+        "INSERT INTO users VALUES ('other-profile',1,?,?,'Other',NULL,1,1)"
+      )
+      .bind(otherEmail, otherEmail),
+    db
+      .prepare(
+        `INSERT INTO push_subscriptions (email, endpoint, p256dh, auth_key, todo_enabled)
+       VALUES (?, ?, ?, ?, 1)`
+      )
+      .bind(
+        otherEmail,
+        otherEndpoint,
+        otherSubscription.keys.p256dh,
+        otherSubscription.keys.auth
+      ),
+    seedTodo("second", "第二項", "profile", "21:06"),
+    seedTodo("first", "第一項\n續行", "profile", "21:06"),
+    seedTodo("other", "Other assignee’s task", "other-profile", "21:06"),
+    seedTodo("done", "Completed", "profile", "21:06", "DONE"),
+    seedTodo("inactive", "Inactive", "profile", "21:06", "NOT_STARTED", 0),
+    seedTodo("large-a", oversized, "profile", "21:07"),
+    seedTodo("large-b", oversized, "profile", "21:07"),
+  ]);
   const tick = (utc) =>
     worker.scheduled({ cron: "* * * * *", scheduledTime: Date.parse(utc) });
   await tick("2026-12-25T13:05:00Z");
   assert.equal(pushDeliveries.length, 0);
   await tick("2026-12-25T13:06:00Z");
   await tick("2026-12-25T13:06:00Z");
-  assert.equal(pushDeliveries.length, 1);
-  const [delivery] = pushDeliveries;
-  assert.equal(delivery.url, endpoint);
-  assert.equal(delivery.method, "POST");
-  assert.equal(delivery.encoding, "aes128gcm");
-  assert.ok(delivery.size > 0);
+  assert.equal(pushDeliveries.length, 3);
+  const payloads = new Map(
+    pushDeliveries.map(({ url, payload }) => [url, payload])
+  );
+  const notification = {
+    title: "喂靚仔，",
+    body: "第一項 續行\n第二項\nWorker smoke test",
+    navigate: baseURL + "/todo",
+  };
+  assert.deepEqual(payloads.get(endpoint), notification);
+  assert.deepEqual(payloads.get(appleEndpoint), {
+    ...notification,
+    web_push: 8030,
+    notification,
+  });
+  assert.deepEqual(payloads.get(otherEndpoint), {
+    ...notification,
+    body: "Other assignee’s task",
+  });
+  for (const delivery of pushDeliveries) {
+    assert.equal(delivery.method, "POST");
+    assert.equal(delivery.encoding, "aes128gcm");
+  }
+  await tick("2026-12-25T13:07:00Z");
+  assert.equal(pushDeliveries.length, 5);
+  const longApple = pushDeliveries
+    .slice(3)
+    .find(({ url }) => url === appleEndpoint);
+  assert.ok(longApple);
+  assert.ok(longApple.size <= 4096);
+  assert.ok(longApple.payload.body.startsWith(oversized + "\n"));
+  assert.ok(longApple.payload.body.endsWith("…"));
+  assert.ok(longApple.payload.body.isWellFormed());
+  assert.equal(longApple.payload.notification.body, longApple.payload.body);
+
+  assert.equal(
+    (await post("/api/push", { operation: "pushTest", endpoint })).status,
+    200
+  );
+  assert.deepEqual(pushDeliveries.at(-1).payload, {
+    title: "EDENS 通知測試",
+    body: "已收到推播測試。",
+    navigate: baseURL + "/todo",
+  });
   const countClaims = () =>
     db.prepare("SELECT COUNT(*) AS total FROM push_todo_claims").first("total");
   const dailyCleanup = (utc) =>
     worker.scheduled({ cron: "0 23 * * *", scheduledTime: Date.parse(utc) });
   await dailyCleanup("2026-12-25T23:00:00Z");
-  assert.equal(await countClaims(), 1);
+  assert.equal(await countClaims(), 5);
   await dailyCleanup("2027-01-01T23:00:00Z");
   assert.equal(await countClaims(), 0);
   assert.equal((await post(update, { id, reminderDate: null })).status, 200);

@@ -17,8 +17,8 @@ import {
 describe("Todo reminders", () => {
   test("shows a clear cross only for a set reminder in the table", () => {
     const props = {
-      value: inputValueToReminderDate("2026-12-26"),
-      time: "00:00",
+      value: inputValueToReminderDate("2026-12-27"),
+      time: "01:49",
       onChange: async () => {},
       onFocusChange: () => {},
     };
@@ -26,10 +26,12 @@ describe("Todo reminders", () => {
     expect(html.match(/<input\b/g)).toHaveLength(1);
     expect(html).toContain('type="datetime-local"');
     expect(html).toContain('step="60"');
-    expect(html).toContain('value="2026-12-26T00:00"');
+    expect(html).toContain('value="2026-12-27T01:49"');
     expect(html).toContain('aria-label="編輯提醒"');
-    expect(html).toContain("12月26日</span>");
-    expect(html).toContain(">00:00</span>");
+    expect(html).toContain(
+      '<span>12月27日</span> <span class="tabular-nums">01:49</span>'
+    );
+    expect(html).toMatch(/aria-hidden="true" class="[^"]*whitespace-nowrap/);
     expect(html.match(/<button\b/g)).toHaveLength(1);
     expect(html).toContain('aria-label="清除提醒"');
     expect(html).toContain(">✕</button>");
