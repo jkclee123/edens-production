@@ -30,10 +30,54 @@ export function targetConfig() {
   return { file, bucket };
 }
 
+function workersBuildIsCurrent() {
+  if (
+    process.env.EDENS_TARGET !== "production" ||
+    process.env.WORKERS_CI_BRANCH !== "main"
+  )
+    throw new Error(
+      "Workers Builds deployments require EDENS_TARGET=production and WORKERS_CI_BRANCH=main"
+    );
+
+  const sha = process.env.WORKERS_CI_COMMIT_SHA;
+  if (!sha || !/^[\da-f]{40}$/i.test(sha))
+    throw new Error(
+      "Workers Builds deployments require a valid WORKERS_CI_COMMIT_SHA"
+    );
+
+  let remote: string;
+  try {
+    remote = execFileSync(
+      "git",
+      [
+        "ls-remote",
+        "--exit-code",
+        "https://github.com/jkclee123/edens-production.git",
+        "refs/heads/main",
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
+    );
+  } catch (cause) {
+    throw new Error("Could not look up the production main tip", { cause });
+  }
+  const tip = /^([\da-f]{40})\trefs\/heads\/main$/i.exec(remote.trim())?.[1];
+  if (!tip) throw new Error("Invalid response for the production main tip");
+
+  if (tip.toLowerCase() === sha.toLowerCase()) return true;
+  console.log(`Skipping superseded production commit ${sha} (main is ${tip})`);
+  return false;
+}
+
 if (import.meta.main) {
   const mode = process.argv[2];
   if (!["--deploy", "--migrate", "--dry-run"].includes(mode))
     throw new Error("Choose --deploy, --migrate or --dry-run");
+  if (
+    mode === "--deploy" &&
+    process.env.WORKERS_CI === "1" &&
+    !workersBuildIsCurrent()
+  )
+    process.exit(0);
   const { file } = targetConfig();
   const run = (...args: string[]) =>
     execFileSync("node_modules/.bin/wrangler", [...args, "--config", file], {

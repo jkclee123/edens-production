@@ -64,7 +64,7 @@ D1 claims one Todo push per device per scheduled minute, even when several tasks
 
 ## Cloudflare environments
 
-Create separate GitHub environments named `staging` and `production`. Each needs the variables `CLOUDFLARE_ACCOUNT_ID` and `D1_DATABASE_ID`, plus the secret `CLOUDFLARE_API_TOKEN`. The deployment script uses the same environment variables locally. Provision the D1 database and private R2 bucket once per environment. For example, to prepare staging, run the following under the intended Cloudflare account.
+Provision the D1 database and private R2 bucket once per environment. For example, to prepare staging, run the following under the intended Cloudflare account.
 
 ```sh
 export EDENS_TARGET=staging
@@ -74,9 +74,24 @@ bun x wrangler r2 bucket create "edens-$EDENS_TARGET-photos"
 
 Set `D1_DATABASE_ID` to the returned database UUID. The Worker and database names are `edens-staging` and `edens-production` respectively for each environment. Configure all seven values listed in `.dev.vars.example` as Worker secrets on the matching Worker using the dashboard or Wrangler. Use independent OAuth secrets, session secrets and push keys for staging. Set the correct public origin before testing sign-in.
 
-**Verify and deploy Workers** verifies pull requests and automatically deploys the latest push to `main` to production after verification passes. The weekly dependency job explicitly dispatches the same workflow after updating `main`. Dispatch it manually to deploy staging or redeploy production from `main`. The deployment command builds, applies migrations and deploys the generated Worker and client assets together. It does not import snapshots.
+### Automatic production deployment
 
-Staging has no cron triggers. Set the GitHub production environment variable `ENABLE_CRONS` to `true` once the previous schedules have stopped. Both automatic and manual deployments use that setting, which defaults to disabled. For a local production deployment with reminders active, use `ENABLE_CRONS=true bun run deploy`.
+[Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/) watches `main` directly. The weekly Bun workflow tests dependency changes and pushes them to `main` when they pass. This push triggers the same build as any other push. Run `bun run check` locally before merging because pull requests do not run the production build.
+
+Under **Workers & Pages → edens-production → Settings → Builds**, connect `jkclee123/edens-production`. Choose `main` as the production branch, use the repository root, watch all paths and disable preview builds.
+
+| Setting | Value |
+| --- | --- |
+| Build command | `bun install --frozen-lockfile && bun run db:local && bun run check && bun scripts/cloudflare.ts --dry-run` |
+| Deploy command | `bun scripts/cloudflare.ts --deploy` |
+| Build variables | `NODE_VERSION=24`, `BUN_VERSION=1.5.0`, `SKIP_DEPENDENCY_INSTALL=1`, `EDENS_TARGET=production`, `D1_DATABASE_ID` set to the production UUID |
+| Reminders | Set `ENABLE_CRONS=true` to keep production schedules active once the previous jobs have stopped. Omitted or false disables them. |
+
+Use a Cloudflare build token with deployment permissions and **D1 Edit** for remote migrations. Keep runtime secrets on the Worker. After verification, the deploy command checks the commit against GitHub's current `main`, skips superseded builds, applies remote D1 migrations and publishes the tested Worker and client assets together. It does not import snapshots. Check the build history and the deployed version against the pushed commit.
+
+### Manual deployment
+
+Sign in with Wrangler or set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` locally. Export `EDENS_TARGET` and the matching `D1_DATABASE_ID`, then run `bun run check` and `bun run deploy`. Staging always disables cron triggers. For production, use the current `main` and run `ENABLE_CRONS=true bun run deploy` if reminders are active.
 
 ## Rehearsal and production cutover
 
