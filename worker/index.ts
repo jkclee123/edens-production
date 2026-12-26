@@ -104,8 +104,10 @@ export default {
     }
   },
   scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    if (event.cron === "0 23 * * *")
+    if (event.cron === "0 23 * * *") {
       ctx.waitUntil(cleanExpiredUploads(env, event.scheduledTime));
-    ctx.waitUntil(scheduledPush(event.cron, env, event.scheduledTime));
+    } else {
+      ctx.waitUntil(scheduledPush(event.cron, env, event.scheduledTime));
+    }
   },
 } satisfies ExportedHandler<Env>;

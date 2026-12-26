@@ -33,6 +33,7 @@ const vapid = generateVAPIDKeys();
 const originalFetch = globalThis.fetch;
 const saturday = Date.parse("2026-12-11T23:00:00Z");
 const saturdayCdf = Date.parse("2026-12-12T07:30:00Z");
+const minuteCron = "* * * * *";
 let sqlite;
 let env;
 let deliveries;
@@ -87,16 +88,24 @@ function settings(email, endpoint) {
   );
 }
 
+function setTodoTime(email, endpoint, todoTime) {
+  return api(email, { operation: "pushTodoTime", endpoint, todoTime });
+}
+
+function migrate(db, file) {
+  db.exec(
+    readFileSync(new URL(`../migrations/${file}`, import.meta.url), "utf8")
+  );
+}
+
 beforeEach(() => {
   sqlite = new Database(":memory:");
-  for (const migration of ["0001_crew.sql", "0003_push.sql"]) {
-    sqlite.exec(
-      readFileSync(
-        new URL(`../migrations/${migration}`, import.meta.url),
-        "utf8"
-      )
-    );
-  }
+  for (const migration of [
+    "0001_crew.sql",
+    "0003_push.sql",
+    "0005_push_todo_time.sql",
+  ])
+    migrate(sqlite, migration);
   sqlite
     .query(
       "INSERT INTO crewEmails (_id, _creationTime, email, normalizedEmail, createdAt) VALUES (?, 0, ?, ?, 0)"
@@ -139,6 +148,63 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.fetch = originalFetch;
   sqlite.close();
+});
+
+test("migration defaults legacy subscriptions to 07:00 and preserves reminder claims", () => {
+  using db = new Database(":memory:");
+  migrate(db, "0003_push.sql");
+  db.query(
+    `INSERT INTO push_subscriptions
+       (email, endpoint, p256dh, auth_key, todo_enabled, cdf_enabled, last_todo_reminder_date, last_cdf_reminder_date)
+     VALUES (?, ?, ?, ?, 1, 1, '2026-12-12', '2026-12-11')`
+  ).run(owner, apple, keys.p256dh, keys.auth);
+  migrate(db, "0005_push_todo_time.sql");
+  expect(db.query("SELECT * FROM push_subscriptions").get()).toMatchObject({
+    todo_time: "07:00",
+    todo_enabled: 1,
+    cdf_enabled: 1,
+    last_todo_reminder_date: "2026-12-12",
+    last_cdf_reminder_date: "2026-12-11",
+  });
+});
+
+test("updates only the signed-in account's enabled Todo subscription", async () => {
+  await subscribe(owner, apple, "cdf");
+  await subscribe(crew, google);
+  await subscribe(crew, mozilla);
+  expect((await settings(crew, google)).todoTime).toBe("07:00");
+  expect((await settings(crew)).todoTime).toBe("07:00");
+
+  for (const time of [
+    undefined,
+    null,
+    700,
+    "7:00",
+    "24:00",
+    "12:60",
+    "12:00\n",
+    "12:00:00",
+  ]) {
+    expect((await setTodoTime(crew, google, time)).status).toBe(400);
+  }
+  expect(
+    (await setTodoTime(crew, "https://example.org/push", "07:00")).status
+  ).toBe(400);
+  expect((await setTodoTime(owner, google, "13:15")).status).toBe(404);
+  expect((await setTodoTime(owner, apple, "13:15")).status).toBe(404);
+  expect((await settings(owner, google)).todoTime).toBe("07:00");
+  const updated = await setTodoTime(crew.toUpperCase(), google, "13:15");
+  expect(updated.status).toBe(200);
+  expect(await updated.json()).toEqual({ ok: true });
+  await subscribe(crew, google);
+  expect((await settings(crew, google)).todoTime).toBe("13:15");
+  expect((await settings(crew, mozilla)).todoTime).toBe("07:00");
+  expect(await settings(owner, apple)).toMatchObject({
+    todo: false,
+    cdf: true,
+    todoTime: "07:00",
+  });
+  expect(deliveries).toHaveLength(0);
 });
 
 test("keeps independent opt-ins by account and device and enforces CDF ownership", async () => {
@@ -265,17 +331,51 @@ test("todo reminders use the assigned member's Hong Kong day and claim each devi
   addTodo("unassigned", null);
   addTodo("yesterday", "user", saturday - 8 * 3600000);
   addTodo("tomorrow", "user", saturday + 17 * 3600000);
-  await scheduledPush("0 23 * * *", env, saturday);
+  await scheduledPush(minuteCron, env, saturday);
   expect(deliveries).toHaveLength(0);
   addTodo("due", "user", saturday + 16 * 3600000);
   await Promise.all([
-    scheduledPush("0 23 * * *", env, saturday),
-    scheduledPush("0 23 * * *", env, saturday),
+    scheduledPush(minuteCron, env, saturday),
+    scheduledPush(minuteCron, env, saturday),
   ]);
   expect(deliveries.map(({ endpoint }) => endpoint).sort()).toEqual(
     [google, mozilla].sort()
   );
   expect(deliveries[0].payload.navigate).toBe("https://crew.example.org/todo");
+});
+
+test("Todo delivery matches each device's scheduled minute across Hong Kong midnight", async () => {
+  await subscribe(crew, google);
+  await subscribe(crew, mozilla);
+  expect((await setTodoTime(crew, google, "00:00")).ok).toBe(true);
+  expect((await setTodoTime(crew, mozilla, "23:59")).ok).toBe(true);
+  const midnight = Date.parse("2026-12-11T16:00:00Z");
+  addTodo("friday", "user", midnight - 1);
+  addTodo("saturday", "user", midnight);
+
+  await scheduledPush(minuteCron, env, midnight - 120_000);
+  await scheduledPush("0 23 * * *", env, midnight - 60_000);
+  expect(deliveries).toHaveLength(0);
+  await scheduledPush(minuteCron, env, midnight - 60_000);
+  await scheduledPush(minuteCron, env, midnight);
+  expect(deliveries.map(({ endpoint }) => endpoint)).toEqual([mozilla, google]);
+  expect(countIncomplete).not.toHaveBeenCalled();
+
+  expect((await setTodoTime(crew, google, "00:01")).ok).toBe(true);
+  await scheduledPush(minuteCron, env, midnight + 60_000);
+  sqlite.query("DELETE FROM crewEmails WHERE normalizedEmail = ?").run(crew);
+  await scheduledPush(minuteCron, env, midnight + 86_340_000);
+  expect(deliveries).toHaveLength(2);
+  expect(
+    sqlite
+      .query(
+        "SELECT endpoint, last_todo_reminder_date FROM push_subscriptions ORDER BY endpoint"
+      )
+      .all()
+  ).toEqual([
+    { endpoint: google, last_todo_reminder_date: "2026-12-12" },
+    { endpoint: mozilla, last_todo_reminder_date: "2026-12-11" },
+  ]);
 });
 
 test("CDF reminders are independent of todo dates and respect current owner crew membership", async () => {
@@ -307,11 +407,21 @@ test("CDF reminders are independent of todo dates and respect current owner crew
     },
   });
 
-  sqlite.query("DELETE FROM crewEmails WHERE normalizedEmail = ?").run(owner);
   await scheduledPush(
     "30 11 * * MON-FRI",
     env,
     Date.parse("2026-12-14T11:30:00Z")
   );
-  expect(deliveries).toHaveLength(1);
+  expect(deliveries).toHaveLength(2);
+  expect(deliveries[1].payload.navigate).toBe(
+    "https://crew.example.org/cdf/attendance?date=2026-12-14"
+  );
+
+  sqlite.query("DELETE FROM crewEmails WHERE normalizedEmail = ?").run(owner);
+  await scheduledPush(
+    "30 11 * * MON-FRI",
+    env,
+    Date.parse("2026-12-15T11:30:00Z")
+  );
+  expect(deliveries).toHaveLength(2);
 });

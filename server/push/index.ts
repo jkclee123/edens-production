@@ -22,9 +22,11 @@ type Device = {
   p256dh: string;
   auth_key: string;
   todo_enabled: number;
+  todo_time: string;
   cdf_enabled: number;
 };
 
+const defaultTodoTime = "07:00";
 const endpointField = z.string().max(4096);
 const kindField = z.enum(["todo", "cdf"]);
 const authKey = /^[A-Za-z0-9_-]{22}$/;
@@ -50,6 +52,14 @@ const operationSchema = z.discriminatedUnion("operation", [
     operation: z.literal("pushUnsubscribe"),
     endpoint: endpointField,
     kind: kindField.optional(),
+  }),
+  z.object({
+    operation: z.literal("pushTodoTime"),
+    endpoint: endpointField,
+    todoTime: z
+      .string()
+      .length(5)
+      .regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/),
   }),
   z.object({ operation: z.literal("pushTest"), endpoint: endpointField }),
 ]);
@@ -235,6 +245,7 @@ export async function handlePush(
     return json({
       publicKey: config?.vapidDetails.publicKey ?? null,
       todo: device?.todo_enabled === 1,
+      todoTime: device?.todo_time ?? defaultTodoTime,
       cdf: isOwner && device?.cdf_enabled === 1,
     });
   }
@@ -301,6 +312,19 @@ export async function handlePush(
     });
   }
 
+  if (operation.operation === "pushTodoTime") {
+    const result = await env.DB.prepare(
+      `UPDATE push_subscriptions SET todo_time = ?
+       WHERE email = ? AND endpoint = ? AND todo_enabled = 1`
+    )
+      .bind(operation.todoTime, actor, endpoint)
+      .run();
+    if (result.meta.changes === 0) {
+      return error("此裝置尚未開啟待辦事項提醒。", 404);
+    }
+    return json({ ok: true });
+  }
+
   const device = await lookup(env.DB, actor, endpoint);
   if (!device || !(device.todo_enabled || (isOwner && device.cdf_enabled))) {
     return error("此裝置尚未開啟推播提醒。", 404);
@@ -320,9 +344,15 @@ export async function handlePush(
 
 function hongKongDay(scheduledTime: number) {
   const offset = 8 * 60 * 60 * 1000;
-  const date = new Date(scheduledTime + offset).toISOString().slice(0, 10);
+  const localTime = new Date(scheduledTime + offset).toISOString();
+  const date = localTime.slice(0, 10);
   const start = Date.parse(date) - offset;
-  return { date, start, end: start + 24 * 60 * 60 * 1000 };
+  return {
+    date,
+    time: localTime.slice(11, 16),
+    start,
+    end: start + 24 * 60 * 60 * 1000,
+  };
 }
 
 export async function scheduledPush(
@@ -333,21 +363,22 @@ export async function scheduledPush(
   const config = getConfig(env);
   if (!config) return;
   if (
-    cron !== "0 23 * * *" &&
+    cron !== "* * * * *" &&
     cron !== "30 11 * * MON-FRI" &&
     cron !== "30 7 * * SAT,SUN"
   )
     return;
 
-  const { date, start, end } = hongKongDay(scheduledTime);
+  const { date, time, start, end } = hongKongDay(scheduledTime);
   const db = env.DB;
   let claim: D1PreparedStatement;
   let message: { title: string; body: string; path: string };
-  if (cron === "0 23 * * *") {
+  if (cron === "* * * * *") {
     claim = db
       .prepare(
         `UPDATE push_subscriptions SET last_todo_reminder_date = ?
-       WHERE todo_enabled = 1 AND (last_todo_reminder_date IS NULL OR last_todo_reminder_date < ?)
+       WHERE todo_enabled = 1 AND todo_time = ?
+       AND (last_todo_reminder_date IS NULL OR last_todo_reminder_date < ?)
        AND EXISTS (SELECT 1 FROM crewEmails WHERE normalizedEmail = push_subscriptions.email)
        AND EXISTS (
          SELECT 1 FROM users JOIN todos ON todos.assigneeId = users._id
@@ -357,7 +388,7 @@ export async function scheduledPush(
        )
        RETURNING *`
       )
-      .bind(date, date, start, end);
+      .bind(date, time, date, start, end);
     message = {
       title: "待辦事項提醒",
       body: "你有待辦事項需要在今天跟進。",

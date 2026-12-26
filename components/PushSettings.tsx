@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui";
 import {
   disablePush,
   enablePush,
   loadPushSettings,
+  saveTodoTime,
   supportsPush,
-  testPush,
   type PushKind,
 } from "@/lib/cdf/push-settings";
 
@@ -22,7 +22,7 @@ const options = [
   {
     kind: "todo",
     label: "待辦事項提醒",
-    description: "每天香港時間 07:00 提醒你跟進當天的待辦事項。",
+    description: "每天提醒你跟進當天的待辦事項。",
   },
   {
     kind: "cdf",
@@ -46,11 +46,14 @@ function requestError(error: unknown, fallback: string) {
 
 export function PushSettings({ isOwner }: { isOwner: boolean }) {
   const titleId = useId();
+  const timeId = useId();
   const [state, setState] = useState<State>({ kind: "loading" });
   const [refresh, setRefresh] = useState(0);
-  const [action, setAction] = useState<PushKind | "test" | null>(null);
+  const [action, setAction] = useState<PushKind | "time" | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [editedTime, setEditedTime] = useState<string | null>(null);
+  const timeSave = useRef<{ next: string } | null>(null);
 
   useEffect(() => {
     if (!supportsPush()) {
@@ -75,6 +78,7 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
   }, [refresh]);
 
   function reload() {
+    setEditedTime(null);
     setState({ kind: "loading" });
     setRefresh((value) => value + 1);
   }
@@ -106,28 +110,54 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
     }
   }
 
-  async function sendTest() {
-    if (state.kind !== "ready" || !state.settings.subscription || action)
+  async function changeTodoTime(value: string) {
+    if (state.kind !== "ready" || !state.settings.subscription) return;
+    setEditedTime(value);
+    if (!value) return;
+    if (timeSave.current) {
+      timeSave.current.next = value;
       return;
-    setAction("test");
+    }
+    if (value === state.settings.todoTime) {
+      setEditedTime(null);
+      return;
+    }
+
+    const { subscription, todoTime } = state.settings;
+    const pending = { next: value };
+    timeSave.current = pending;
+    setAction("time");
     setError("");
     setNotice("");
-    try {
-      await testPush(state.settings.subscription);
-      setNotice("已發送測試通知，請查看此裝置的通知中心。");
-    } catch (failure) {
-      setError(requestError(failure, "無法發送測試通知，請稍後再試。"));
-      reload();
-    } finally {
-      setAction(null);
-    }
+    let savedTime = todoTime;
+    let attempted: string;
+    // Serialize saves and keep the newest edit made while a request is in flight.
+    do {
+      attempted = pending.next;
+      try {
+        await saveTodoTime(subscription, attempted);
+        savedTime = attempted;
+        if (attempted === pending.next) setNotice("已儲存此裝置的提醒時間。");
+      } catch (failure) {
+        if (attempted === pending.next)
+          setError(requestError(failure, "無法儲存提醒時間，請稍後再試。"));
+      }
+    } while (attempted !== pending.next);
+
+    setState({
+      kind: "ready",
+      settings: { ...state.settings, todoTime: savedTime },
+    });
+    setEditedTime((current) => (current === attempted ? null : current));
+    timeSave.current = null;
+    setAction(null);
   }
 
   const denied = state.kind === "ready" && permissionDenied();
 
   return (
     <section
-      className="space-y-3 rounded-lg border border-border bg-surface-elevated p-6"
+      className="space-y-4 rounded-lg border border-border bg-surface-elevated px-4 py-6 sm:px-6"
       aria-labelledby={titleId}
     >
       <h2 id={titleId} className="text-lg font-semibold text-foreground">
@@ -141,68 +171,91 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
         </p>
       )}
       {state.kind === "loading" && <p role="status">正在載入推播設定…</p>}
-      {(error || denied) && (
-        <p role="alert" className="text-sm text-error">
-          {error || deniedNotice}
-        </p>
-      )}
-      {notice && (
-        <p role="status" className="text-sm text-foreground">
-          {notice}
-        </p>
-      )}
       {state.kind === "ready" && (
         <>
           {options
             .filter(({ kind }) => kind === "todo" || isOwner)
             .map(({ kind, label, description }) => {
               const enabled = state.settings.preferences[kind];
+              const descriptionId = `${titleId}-${kind}`;
               return (
-                <div
-                  key={kind}
-                  className="flex flex-wrap items-center justify-between gap-2"
-                >
-                  <div>
-                    <p className="text-sm font-medium">{label}</p>
-                    <p className="text-sm text-text-muted">{description}</p>
-                  </div>
-                  <Button
+                <div key={kind} className="space-y-2 pt-2">
+                  <button
                     type="button"
                     role="switch"
                     aria-checked={enabled}
-                    aria-label={label}
+                    aria-describedby={descriptionId}
                     disabled={
                       Boolean(action) ||
                       (!enabled &&
                         (denied || !state.settings.applicationServerKey))
                     }
-                    isLoading={action === kind}
+                    className="flex min-h-13 w-full items-center justify-between gap-3 rounded-full bg-[#353537] px-5 py-3 text-left text-base text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-default disabled:opacity-60"
                     onClick={() => void toggle(kind)}
                   >
-                    {enabled ? "關閉" : "開啟"}
-                  </Button>
+                    <span>{label}</span>
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-7 w-15 shrink-0 items-center rounded-full p-0.5 ${enabled ? "justify-end bg-[#4cd964]" : "justify-start bg-[#646469]"}`}
+                    >
+                      <span className="h-6 w-9 rounded-full bg-white" />
+                    </span>
+                  </button>
+                  <p
+                    id={descriptionId}
+                    className="px-5 text-sm text-text-muted"
+                  >
+                    {description}
+                  </p>
+                  {kind === "todo" && enabled && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5">
+                      <label
+                        htmlFor={timeId}
+                        className="text-sm text-foreground"
+                      >
+                        提醒時間（香港時間）
+                      </label>
+                      <input
+                        id={timeId}
+                        type="time"
+                        step={60}
+                        value={editedTime ?? state.settings.todoTime}
+                        disabled={
+                          denied ||
+                          !state.settings.subscription ||
+                          (action !== null && action !== "time")
+                        }
+                        onChange={(event) =>
+                          void changeTodoTime(event.currentTarget.value)
+                        }
+                        onBlur={() =>
+                          setEditedTime((current) =>
+                            current === ""
+                              ? (timeSave.current?.next ?? null)
+                              : current
+                          )
+                        }
+                        className="min-h-10 rounded-lg border border-border bg-surface px-3 text-base text-foreground scheme-dark disabled:opacity-60"
+                      />
+                    </div>
+                  )}
                 </div>
               );
             })}
           {!denied && !state.settings.applicationServerKey && (
             <p className="text-sm text-text-muted">推播提醒暫未開放。</p>
           )}
-          {state.settings.subscription && (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={
-                Boolean(action) ||
-                denied ||
-                !state.settings.applicationServerKey
-              }
-              isLoading={action === "test"}
-              onClick={() => void sendTest()}
-            >
-              發送測試通知
-            </Button>
-          )}
         </>
+      )}
+      {(error || denied) && (
+        <p role="alert" className="text-sm text-error">
+          {error || deniedNotice}
+        </p>
+      )}
+      {(action === "time" || notice) && (
+        <p role="status" className="text-sm text-foreground">
+          {action === "time" ? "正在儲存提醒時間…" : notice}
+        </p>
       )}
       {(state.kind === "error" || denied) && (
         <Button

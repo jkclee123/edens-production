@@ -50,13 +50,13 @@ Recurring lessons skip Hong Kong festival and substitute holidays, including fes
 
 ## Notifications
 
-Enable reminders in Account Settings on each device. On iPhone or iPad, add the site to the Home Screen in Safari and launch it there. The device can receive todo reminders and, for the allowlisted owner, CDF attendance reminders independently. Signing out unsubscribes the device. The service worker caches only the public offline page. Push messages omit task and student names.
+Enable reminders in Account Settings on each device. Choose a daily Todo reminder time in Hong Kong time, which defaults to 07:00 for existing and new subscriptions. On iPhone or iPad, add the site to the Home Screen in Safari and launch it there. The device can receive Todo reminders and, for the allowlisted owner, CDF attendance reminders independently. Signing out unsubscribes the device. The service worker caches only the public offline page. Push messages omit task and student names.
 
-Configure `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY` and `WEB_PUSH_SUBJECT` in the Worker. Use a contact URL or mailto address for the subject. Generate a fresh key pair for a new environment with `bun x web-push generate-vapid-keys`. Keep the original production pair if retaining existing subscriptions on the same origin. Test with the settings page before switching schedules.
+Configure `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY` and `WEB_PUSH_SUBJECT` in the Worker. Use a contact URL or mailto address for the subject. Generate a fresh key pair for a new environment with `bun x web-push generate-vapid-keys`. Keep the original production pair if retaining existing subscriptions on the same origin. An authenticated `pushTest` request to `/api/push` can verify push delivery to an enabled endpoint for the signed-in account before switching schedules.
 
 | Hong Kong time | Worker cron in UTC | Recipients |
 | --- | --- | --- |
-| Daily 07:00 | `0 23 * * *` | Assignees with active, unfinished tasks due for a reminder today |
+| Daily at each device’s selected time (default 07:00) | `* * * * *` | Assignees with active, unfinished tasks due for a reminder today |
 | Weekdays 19:30 | `30 11 * * MON-FRI` | Owner when attendance is incomplete |
 | Weekends 15:30 | `30 7 * * SAT,SUN` | Owner when attendance is incomplete |
 

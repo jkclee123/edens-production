@@ -12,15 +12,24 @@ type PushRequest =
       };
     }
   | { operation: "pushUnsubscribe"; endpoint: string; kind?: PushKind }
-  | { operation: "pushTest"; endpoint: string };
+  | { operation: "pushTodoTime"; endpoint: string; todoTime: string };
 
 type Device = { manager: PushManager; registration: ServiceWorkerRegistration };
-type PushConfig = Preferences & { publicKey: string | null };
+type PushConfig = Preferences & { publicKey: string | null; todoTime?: string };
 type Change = { cancelled: boolean; saving?: Promise<unknown> };
 
 const unavailable = "暫時未能處理推播提醒，請稍後再試。";
+const defaultTodoTime = "07:00";
 let changing: Change | undefined;
 let loggingOut: Promise<void> | undefined;
+
+function validTodoTime(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length === 5 &&
+    /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)
+  );
+}
 
 function usable(manager?: PushManager): manager is PushManager {
   return (
@@ -119,6 +128,9 @@ export async function loadPushSettings(signal: AbortSignal) {
   return {
     device: { registration, manager },
     preferences,
+    todoTime: validTodoTime(config.todoTime)
+      ? config.todoTime
+      : defaultTodoTime,
     subscription: enabled ? subscription : null,
     applicationServerKey: config.publicKey
       ? decodePublicKey(config.publicKey)
@@ -191,8 +203,24 @@ export async function disablePush(
   }
 }
 
-export async function testPush(subscription: PushSubscription) {
-  await request({ operation: "pushTest", endpoint: subscription.endpoint });
+export async function saveTodoTime(
+  subscription: PushSubscription,
+  todoTime: string
+) {
+  if (changing || loggingOut || !validTodoTime(todoTime))
+    throw new Error(unavailable);
+  const saving = request<{ ok: true }>({
+    operation: "pushTodoTime",
+    endpoint: subscription.endpoint,
+    todoTime,
+  });
+  const change: Change = { cancelled: false, saving };
+  changing = change;
+  try {
+    if ((await saving).ok !== true) throw new Error(unavailable);
+  } finally {
+    if (changing === change) changing = undefined;
+  }
 }
 
 async function cleanupPush() {

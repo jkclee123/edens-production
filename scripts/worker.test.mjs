@@ -213,11 +213,41 @@ test("built Worker serves protected routes and broadcasts after authenticated wr
   const bucket = await mf.getR2Bucket("PHOTOS");
   assert.ok(await bucket.head(unusedId));
   const worker = await mf.getWorker();
-  await worker.scheduled({ cron: "0 23 * * *", scheduledTime: Date.now() });
+  const scheduledTime = Date.parse("2026-12-24T23:00:00Z");
+  await worker.scheduled({ cron: "* * * * *", scheduledTime });
+  assert.ok(await bucket.head(unusedId));
+  await worker.scheduled({ cron: "0 23 * * *", scheduledTime });
   assert.equal(await bucket.head(unusedId), null);
   const push = await post("/api/push", { operation: "pushSettings" });
   assert.equal(push.status, 200);
-  assert.equal((await push.json()).todo, false);
+  assert.deepEqual(await push.json(), {
+    publicKey: null,
+    todo: false,
+    todoTime: "07:00",
+    cdf: false,
+  });
+  const endpoint = "https://fcm.googleapis.com/fcm/send/device";
+  await db
+    .prepare(
+      "INSERT INTO push_subscriptions (email, endpoint, p256dh, auth_key, todo_enabled) VALUES (?, ?, 'test', 'test', 1)"
+    )
+    .bind(email, endpoint)
+    .run();
+  const timeChange = { operation: "pushTodoTime", endpoint, todoTime: "21:05" };
+  const anonymousChange = await get("/api/push", {
+    method: "POST",
+    headers: { Origin: baseURL, "Content-Type": "application/json" },
+    body: JSON.stringify(timeChange),
+  });
+  assert.equal(anonymousChange.status, 401);
+  const changed = await post("/api/push", timeChange);
+  assert.equal(changed.status, 200);
+  assert.deepEqual(await changed.json(), { ok: true });
+  const deviceSettings = await post("/api/push", {
+    operation: "pushSettings",
+    endpoint,
+  });
+  assert.equal((await deviceSettings.json()).todoTime, "21:05");
   await db.prepare("DELETE FROM crewEmails").run();
   assert.equal((await post("/api/data/todos.list", {})).status, 401);
 });

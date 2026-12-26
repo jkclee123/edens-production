@@ -11,5 +11,5 @@
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "edens-production-photos" }],
   "durable_objects": { "bindings": [{ "name": "EVENTS", "class_name": "CrewEvents" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CrewEvents"] }],
-  "triggers": { "crons": ["0 23 * * *", "30 11 * * MON-FRI", "30 7 * * SAT,SUN"] }
+  "triggers": { "crons": ["* * * * *", "0 23 * * *", "30 11 * * MON-FRI", "30 7 * * SAT,SUN"] }
 }
