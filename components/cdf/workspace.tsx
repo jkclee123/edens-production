@@ -34,7 +34,7 @@ import {
   displayWeek,
   monday,
 } from "./view-data";
-import { Loading, NavLinkIcon } from "@/components/Loading";
+import { Loading } from "@/components/Loading";
 import { ErrorState } from "@/components/ErrorState";
 import {
   canRecordAttendance,
@@ -543,9 +543,7 @@ function CdfNavigation({ section }: { section: CdfSection }) {
                     : "text-text-muted hover:bg-surface-elevated hover:text-foreground"
                 }`}
               >
-                <NavLinkIcon size="sm">
-                  <Icon size={16} aria-hidden="true" />
-                </NavLinkIcon>
+                <Icon size={16} aria-hidden="true" />
                 {label}
               </Link>
             </li>

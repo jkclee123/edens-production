@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   createMemoryHistory,
@@ -10,6 +10,8 @@ import {
   RouterContextProvider,
 } from "@tanstack/react-router";
 import { Nav } from "../components/Nav";
+import { CdfWorkspace } from "../components/cdf/workspace";
+import { SessionContext } from "../lib/session";
 
 const destinations = [
   ["/inventory", "庫存"],
@@ -19,7 +21,11 @@ const destinations = [
   ["/settings/profile", "設定"],
 ] as const;
 
-async function renderNavigation(pathname: string) {
+async function renderNavigation(
+  pathname: string,
+  pendingTo?: string,
+  children: ReactNode = createElement(Nav)
+) {
   const rootRoute = createRootRoute();
   const routeTree = rootRoute.addChildren(
     [
@@ -35,14 +41,54 @@ async function renderNavigation(pathname: string) {
     history: createMemoryHistory({ initialEntries: [pathname] }),
   });
   await router.load();
+  if (pendingTo) {
+    router.stores.location.set(router.buildLocation({ to: pendingTo }));
+    router.stores.status.set("pending");
+  }
 
   return renderToStaticMarkup(
     createElement(RouterContextProvider, {
       router,
-      children: createElement(Nav),
+      children,
     })
   );
 }
+
+test("CDF tabs keep their icons while the page loads", async () => {
+  const html = await renderNavigation(
+    "/cdf/attendance",
+    "/cdf/schedule",
+    createElement(SessionContext.Provider, {
+      value: {
+        user: { email: "test@example.com", name: "Test" },
+        isCdfOwner: false,
+        expiresAt: Date.now() + 60000,
+      },
+      children: createElement(CdfWorkspace, { children: null }),
+    })
+  );
+  const tabs = html.match(/<nav\b.*?<\/nav>/)?.[0] ?? "";
+  assert.equal(tabs.match(/<svg\b/g)?.length, 5);
+  assert.doesNotMatch(tabs, /animate-spin/);
+  assert.match(html, /animate-spin.*載入課務紀錄/);
+});
+
+test("only the main CDF icon spins while entering CDF", async () => {
+  for (const to of ["/cdf", "/cdf/attendance"]) {
+    const html = await renderNavigation("/todo", to);
+    assert.equal(html.match(/animate-spin/g)?.length, 1);
+    assert.match(html, /href="\/cdf"[^>]*><span role="status"/);
+  }
+
+  for (const [from, to] of [
+    ["/cdf/attendance", "/cdf/schedule"],
+    ["/cdf/attendance", "/todo"],
+    ["/todo", "/cdf-other"],
+    ["/cdf/attendance"],
+  ]) {
+    assert.doesNotMatch(await renderNavigation(from, to), /animate-spin/);
+  }
+});
 
 test("crew navigation renders one list of five labeled destinations in order", async () => {
   const html = await renderNavigation("/todo");

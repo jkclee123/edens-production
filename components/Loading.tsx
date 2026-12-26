@@ -1,23 +1,4 @@
 
-import { useRouterState } from "@tanstack/react-router";
-
-export function NavLinkIcon({ children, size = "md" }: {
-  children: React.ReactNode;
-  size?: "sm" | "md";
-}) {
-  const pending = useRouterState({ select: state => state.isLoading });
-  if (!pending) return children;
-  return (
-    <span role="status">
-      <span
-        className={`block ${size === "sm" ? "h-4 w-4" : "h-5 w-5"} animate-spin rounded-full border-2 border-current border-t-transparent`}
-        aria-hidden="true"
-      />
-      <span className="sr-only">載入中</span>
-    </span>
-  );
-}
-
 interface LoadingProps {
   message?: string;
   size?: "sm" | "md" | "lg";

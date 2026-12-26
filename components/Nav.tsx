@@ -1,8 +1,9 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import {
   CircleAlert,
   GraduationCap,
   ListChecks,
+  LoaderCircle,
   Package,
   Settings,
 } from "lucide-react";
@@ -23,6 +24,12 @@ export const navItems = [
 
 export function Nav() {
   const section = usePathname().split("/")[1];
+  const enteringCdf = useRouterState({
+    select: ({ isLoading, location, resolvedLocation }) =>
+      isLoading &&
+      location.pathname.split("/")[1] === "cdf" &&
+      resolvedLocation?.pathname.split("/")[1] !== "cdf",
+  });
   const activeIndex = navItems.findIndex((item) => item.section === section);
 
   return (
@@ -62,11 +69,24 @@ export function Nav() {
                       : "text-text-muted hover:text-foreground lg:hover:bg-surface-elevated"
                   }`}
                 >
-                  <Icon
-                    aria-hidden="true"
-                    className="size-7 shrink-0 lg:justify-self-center"
-                    strokeWidth={isActive ? 1.5 : 1}
-                  />
+                  {to === "/cdf" && enteringCdf ? (
+                    <span
+                      role="status"
+                      className="size-7 shrink-0 lg:justify-self-center"
+                    >
+                      <LoaderCircle
+                        aria-hidden="true"
+                        className="size-full animate-spin"
+                      />
+                      <span className="sr-only">載入中</span>
+                    </span>
+                  ) : (
+                    <Icon
+                      aria-hidden="true"
+                      className="size-7 shrink-0 lg:justify-self-center"
+                      strokeWidth={isActive ? 1.5 : 1}
+                    />
+                  )}
                   <span className="whitespace-nowrap text-[0.625rem] leading-tight lg:text-sm lg:opacity-0 lg:group-hover:opacity-100 lg:group-has-[:focus-visible]:opacity-100 motion-safe:lg:transition-opacity motion-safe:lg:duration-200">
                     {label}
                   </span>
