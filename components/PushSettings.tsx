@@ -18,17 +18,8 @@ type State =
 const deniedNotice =
   "通知權限已被拒絕。請在系統或瀏覽器設定允許通知，然後重新載入。";
 const options = [
-  {
-    kind: "todo",
-    label: "待辦事項提醒",
-    description: "請在待辦事項清單設定提醒日期及時間。",
-  },
-  {
-    kind: "cdf",
-    label: "CDF 點名提醒",
-    description:
-      "如當日尚有課堂未完成點名，星期一至五 19:30、星期六及日 15:30 發送提醒。",
-  },
+  { kind: "todo", label: "待辦事項提醒" },
+  { kind: "cdf", label: "CDF 點名提醒" },
 ] as const;
 
 function permissionDenied() {
@@ -47,12 +38,13 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
   const titleId = useId();
   const [state, setState] = useState<State>({ kind: "loading" });
   const [refresh, setRefresh] = useState(0);
-  const [action, setAction] = useState<PushKind | null>(null);
+  const [action, setAction] = useState<PushKind | "refreshing" | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
     if (!supportsPush()) {
+      setAction(null);
       setState({ kind: "unsupported" });
       return;
     }
@@ -60,12 +52,14 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
     void loadPushSettings(controller.signal).then(
       (settings) => {
         if (controller.signal.aborted) return;
+        setAction(null);
         setState(
           settings ? { kind: "ready", settings } : { kind: "unsupported" }
         );
       },
       (failure: unknown) => {
         if (controller.signal.aborted) return;
+        setAction(null);
         setState({ kind: "error" });
         setError(requestError(failure, "無法載入推播設定，請稍後再試。"));
       }
@@ -94,14 +88,15 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
       }
       setNotice(enabled ? "已關閉此裝置的提醒。" : "已開啟此裝置的提醒。");
     } catch (failure) {
+      setAction("refreshing");
       setError(
         !enabled && permissionDenied()
           ? deniedNotice
           : requestError(failure, "無法更改推播設定，請稍後再試。")
       );
     } finally {
-      reload();
-      setAction(null);
+      // Keep the switches mounted while confirming the saved preferences.
+      setRefresh((value) => value + 1);
     }
   }
 
@@ -115,7 +110,6 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
       <h2 id={titleId} className="text-lg font-semibold text-foreground">
         此裝置的推播提醒
       </h2>
-      <p className="text-sm text-text-muted">登出後需重新開啟提醒。</p>
       {state.kind === "unsupported" && (
         <p className="text-sm text-text-muted">
           此瀏覽器或裝置暫未支援推播。如使用 iPhone 或 iPad，請在 Safari
@@ -127,39 +121,28 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
         <>
           {options
             .filter(({ kind }) => kind === "todo" || isOwner)
-            .map(({ kind, label, description }) => {
+            .map(({ kind, label }) => {
               const enabled = state.settings.preferences[kind];
-              const descriptionId = `${titleId}-${kind}`;
+              const unavailable =
+                !enabled && (denied || !state.settings.applicationServerKey);
               return (
-                <div key={kind} className="space-y-2 pt-2">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={enabled}
-                    aria-describedby={descriptionId}
-                    disabled={
-                      Boolean(action) ||
-                      (!enabled &&
-                        (denied || !state.settings.applicationServerKey))
-                    }
-                    className="flex min-h-13 w-full items-center justify-between gap-3 rounded-full bg-[#353537] px-5 py-3 text-left text-base text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-default disabled:opacity-60"
-                    onClick={() => void toggle(kind)}
+                <button
+                  key={kind}
+                  type="button"
+                  role="switch"
+                  aria-checked={action === kind ? !enabled : enabled}
+                  disabled={Boolean(action) || unavailable}
+                  className={`group flex min-h-13 w-full items-center justify-between gap-3 rounded-full bg-[#353537] px-5 py-3 text-left text-base text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-default ${unavailable ? "opacity-60" : ""}`}
+                  onClick={() => void toggle(kind)}
+                >
+                  <span>{label}</span>
+                  <span
+                    aria-hidden="true"
+                    className="h-7 w-15 shrink-0 rounded-full bg-[#646469] p-0.5 transition-colors duration-200 group-aria-checked:bg-[#4cd964] motion-reduce:transition-none"
                   >
-                    <span>{label}</span>
-                    <span
-                      aria-hidden="true"
-                      className={`flex h-7 w-15 shrink-0 items-center rounded-full p-0.5 ${enabled ? "justify-end bg-[#4cd964]" : "justify-start bg-[#646469]"}`}
-                    >
-                      <span className="h-6 w-9 rounded-full bg-white" />
-                    </span>
-                  </button>
-                  <p
-                    id={descriptionId}
-                    className="px-5 text-sm text-text-muted"
-                  >
-                    {description}
-                  </p>
-                </div>
+                    <span className="block h-6 w-9 origin-left rounded-full bg-white shadow-sm transition-[translate,scale,transform-origin] duration-250 ease-[cubic-bezier(0.2,0.9,0.3,1)] group-aria-checked:origin-right group-aria-checked:translate-x-5 motion-safe:group-[:enabled:active]:scale-x-115 motion-reduce:transition-none" />
+                  </span>
+                </button>
               );
             })}
           {!denied && !state.settings.applicationServerKey && (
@@ -173,7 +156,7 @@ export function PushSettings({ isOwner }: { isOwner: boolean }) {
         </p>
       )}
       {notice && (
-        <p role="status" className="text-sm text-foreground">
+        <p role="status" className="sr-only">
           {notice}
         </p>
       )}

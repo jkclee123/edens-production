@@ -1,17 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { LogOut } from "lucide-react";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useSession } from "@/lib/session";
+import { signOut, useSession } from "@/lib/session";
 import { useQuery, useMutation } from "@/lib/data";
 import { PushSettings } from "@/components/PushSettings";
 import { CdfTeacherAssignments } from "@/components/settings/CdfTeacherAssignments";
 import { CrewPageLoading } from "@/components/Loading";
-import { Input, Button } from "@/components/ui";
+import { Input, Button, useToast } from "@/components/ui";
 
 function ProfileSettings() {
   const { data: session, status } = useSession();
   const user = useQuery("users.getCurrent", {});
   const updateName = useMutation("users.updateName");
+  const toast = useToast();
+  const [signingOut, setSigningOut] = useState(false);
 
   const [isEditing, setIsEditing] = useState(false);
   const [nameValue, setNameValue] = useState("");
@@ -183,6 +186,21 @@ function ProfileSettings() {
       </div>
       <PushSettings isOwner={!!session?.isCdfOwner} />
       {session?.isCdfOwner && <CdfTeacherAssignments />}
+      <button
+        type="button"
+        disabled={signingOut}
+        onClick={() => {
+          setSigningOut(true);
+          void signOut().catch(() => {
+            setSigningOut(false);
+            toast.error("無法登出，請稍後再試。");
+          });
+        }}
+        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-gray-500 bg-gray-800 px-4 py-2 text-base font-medium text-red-400 transition-colors duration-200 hover:border-gray-400 hover:text-red-500 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <LogOut className="size-4" aria-hidden="true" />
+        登出
+      </button>
     </div>
   );
 }

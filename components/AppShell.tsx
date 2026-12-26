@@ -1,9 +1,7 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { CatchBoundary, Link, useRouter } from "@tanstack/react-router";
-import { LogOut } from "lucide-react";
 import { usePathname, usePendingPage } from "@/lib/navigation";
-import { signOut, useSession } from "@/lib/session";
-import { Button } from "./ui/Button";
+import { useSession } from "@/lib/session";
 import { Nav, navItems } from "./Nav";
 import { CrewPageContext, CrewPageLoading, LoadingPage } from "./Loading";
 import { DailyVerseDivider } from "./ui/DailyVerseDivider";
@@ -143,24 +141,11 @@ export function AppShell({ children }: AppShellProps) {
         <div className="flex min-h-full flex-col gap-6">
           <div className={pageGutters}>
             <div className={`mx-auto min-w-0 space-y-6 ${pageWidth(pathname)}`}>
-              <div className="flex items-center justify-between">
-                {title && (
-                  <h1 className="text-2xl md:text-3xl font-bold text-foreground font-display tracking-tight">
-                    {title}
-                  </h1>
-                )}
-                {pathname === "/settings/profile" && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void signOut()}
-                  >
-                    <LogOut className="size-4" aria-hidden="true" />
-                    登出
-                  </Button>
-                )}
-              </div>
+              {title && (
+                <h1 className="text-2xl md:text-3xl font-bold text-foreground font-display tracking-tight">
+                  {title}
+                </h1>
+              )}
               <DailyVerseDivider />
             </div>
           </div>

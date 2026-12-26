@@ -95,19 +95,25 @@ async function renderNavigation(
   );
 }
 
-test("the header keeps the logo and sign-out is available in settings", async () => {
+test("the header keeps the logo and sign-out follows the settings sections", async () => {
   const Settings = ProfileRoute.options.component;
   assert.ok(Settings);
   const html = await renderNavigation(
     "/settings/profile",
     undefined,
-    createElement(AppShell, { children: createElement(Settings) })
+    createElement(AppShell, { children: createElement(Settings) }),
+    (client) => client.setQueryData(["crew", "users.getCurrent", {}], {
+      name: "Test",
+      email: "test@example.com",
+    })
   );
   const header = html.match(/<header\b.*?<\/header>/)?.[0] ?? "";
   assert.match(header, /href="\/todo".*<img\b/);
   assert.doesNotMatch(header, /<button\b|\/settings\/profile/);
   assert.match(html, /<h1[^>]*>設定<\/h1>/);
-  assert.match(html, /<button\b[^>]*>.*登出<\/button>/);
+  assert.equal(html.match(/登出<\/button>/g)?.length, 1);
+  assert.match(html, /此裝置的推播提醒.*<\/section><button\b[^>]*>.*登出<\/button>/);
+  assert.doesNotMatch(html, /登出後需重新開啟提醒/);
 });
 
 function assertPageLoading(html: string, title: string) {
