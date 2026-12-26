@@ -3,9 +3,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@/lib/data";
 import { NoticeComposer, NoticeSearch, NoticeCard } from "@/components/notice";
-import { Loading } from "@/components/Loading";
+import {
+  CrewPageLoading,
+  Loading,
+  useInitialPageLoading,
+} from "@/components/Loading";
 import { ErrorState } from "@/components/ErrorState";
-import { DailyVerseDivider } from "@/components/ui";
 
 function NoticePage() {
   const [search, setSearch] = useState("");
@@ -15,18 +18,14 @@ function NoticePage() {
   });
 
   const isLoading = notices === undefined;
+  const isInitialLoad = useInitialPageLoading(isLoading);
   const hasError = notices === null;
   const isEmpty = notices && notices.length === 0;
 
+  if (isInitialLoad) return <CrewPageLoading />;
+
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
-      {/* Header */}
-      <h1 className="text-2xl md:text-3xl font-bold text-foreground font-display tracking-tight">
-        告示
-      </h1>
-
-      <DailyVerseDivider />
-
+    <div className="space-y-6">
       <NoticeSearch value={search} onChange={setSearch} />
 
       {/* Composer */}

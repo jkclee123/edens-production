@@ -2,8 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { useState } from "react";
 import { useQuery, useMutation } from "@/lib/data";
-import { Loading } from "@/components/Loading";
-import { Button, DailyVerseDivider } from "@/components/ui";
+import { CrewPageLoading } from "@/components/Loading";
+import { Button } from "@/components/ui";
 import { LocationTable } from "@/components/locations";
 import { useToast, getErrorMessage } from "@/components/ui/Toast";
 
@@ -25,19 +25,11 @@ function LocationSettingsPage() {
   };
 
   if (locations === undefined) {
-    return <Loading />;
+    return <CrewPageLoading />;
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl md:text-3xl font-bold text-foreground font-display tracking-tight">
-          位置設定
-        </h1>
-      </div>
-
-      <DailyVerseDivider />
-
+    <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-end">
         <Button
           onClick={handleAddLocation}

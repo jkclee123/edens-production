@@ -1,9 +1,6 @@
 
 import { Link } from "@tanstack/react-router";
-import {
-  usePathname,
-  useSearchParams,
-} from "@/lib/navigation";
+import { usePathname, usePendingPage, useSearchParams } from "@/lib/navigation";
 import { useSession } from "@/lib/session";
 import {
   CalendarCheck,
@@ -34,7 +31,7 @@ import {
   displayWeek,
   monday,
 } from "./view-data";
-import { Loading } from "@/components/Loading";
+import { CrewPageLoading } from "@/components/Loading";
 import { ErrorState } from "@/components/ErrorState";
 import {
   canRecordAttendance,
@@ -79,7 +76,7 @@ export function useCdfWorkspace() {
 
 export function CdfWorkspace({ children }: { children: ReactNode }) {
   const { data: session, status } = useSession();
-  if (status === "loading") return <Loading size="lg" message="載入課務紀錄..." />;
+  if (status === "loading") return <CrewPageLoading />;
   const email = session?.user?.email;
   if (!email) {
     return (
@@ -103,6 +100,9 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
       ? (segment as CdfSection)
       : "attendance";
   const pathname = usePathname();
+  const pending = usePendingPage();
+  const switchingTabs =
+    pending?.from.split("/")[1] === "cdf" && pending.to.split("/")[1] === "cdf";
   const searchParams = useSearchParams();
   const linkedAttendanceDate =
     segment === "attendance"
@@ -436,6 +436,10 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
         }
       : null;
 
+  // On entry, keep the spinner in the same spot as the route fallback.
+  // Once inside CDF, leave the tabs in place during navigation.
+  if (!workspace && !error && !switchingTabs) return <CrewPageLoading />;
+
   return (
     <div className="@container min-w-0 space-y-5">
       <CdfNavigation section={section} />
@@ -465,7 +469,9 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
           {message}
         </p>
       )}
-      {unassigned ? (
+      {switchingTabs ? (
+        <CrewPageLoading />
+      ) : unassigned ? (
         <p
           role="status"
           className="rounded-xl border border-border bg-surface px-4 py-5 text-sm text-text-muted"
@@ -479,12 +485,10 @@ function SignedInWorkspace({ children }: { children: ReactNode }) {
         >
           {children}
         </WorkspaceContext.Provider>
-      ) : error ? (
+      ) : (
         <div role="alert">
           <ErrorState title="無法載入資料" message={error} />
         </div>
-      ) : (
-        <Loading size="lg" message="載入課務紀錄..." />
       )}
       {snapshot && detail && detailTarget && (
         <DetailDialog

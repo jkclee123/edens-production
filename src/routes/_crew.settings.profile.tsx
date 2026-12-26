@@ -1,31 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { LogOut } from "lucide-react";
-import { signOut, useSession } from "@/lib/session";
+import { useSession } from "@/lib/session";
 import { useQuery, useMutation } from "@/lib/data";
 import { PushSettings } from "@/components/PushSettings";
 import { CdfTeacherAssignments } from "@/components/settings/CdfTeacherAssignments";
-import { Loading } from "@/components/Loading";
-import { Input, Button, DailyVerseDivider } from "@/components/ui";
-
-function SettingsPage() {
-  return (
-    <div className="max-w-7xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl md:text-3xl font-bold text-foreground font-display tracking-tight">
-          設定
-        </h1>
-        <Button type="button" variant="ghost" onClick={() => void signOut()}>
-          <LogOut className="size-4" aria-hidden="true" />
-          登出
-        </Button>
-      </div>
-      <DailyVerseDivider />
-      <ProfileSettings />
-    </div>
-  );
-}
+import { CrewPageLoading } from "@/components/Loading";
+import { Input, Button } from "@/components/ui";
 
 function ProfileSettings() {
   const { data: session, status } = useSession();
@@ -106,7 +87,7 @@ function ProfileSettings() {
   );
 
   if (status === "loading" || user === undefined) {
-    return <Loading />;
+    return <CrewPageLoading />;
   }
 
   if (!user) {
@@ -120,7 +101,7 @@ function ProfileSettings() {
   }
 
   return (
-    <>
+    <div className="space-y-6">
       <div className="bg-surface-elevated border border-border rounded-lg p-6">
         <div className="space-y-6">
           {/* Name field with edit/save pattern */}
@@ -202,10 +183,10 @@ function ProfileSettings() {
       </div>
       <PushSettings isOwner={!!session?.isCdfOwner} />
       {session?.isCdfOwner && <CdfTeacherAssignments />}
-    </>
+    </div>
   );
 }
 
 export const Route = createFileRoute("/_crew/settings/profile")({
-  component: SettingsPage,
+  component: ProfileSettings,
 });

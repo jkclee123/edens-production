@@ -1,4 +1,6 @@
 
+import { createContext, useContext, useEffect, useState } from "react";
+
 interface LoadingProps {
   message?: string;
   size?: "sm" | "md" | "lg";
@@ -29,6 +31,29 @@ export function LoadingPage({ message }: { message?: string }) {
   );
 }
 
+export function CrewPageLoading() {
+  return (
+    <div role="status" className="crew-page-loading">
+      <Loading message="載入中..." />
+    </div>
+  );
+}
+
+export const CrewPageContext = createContext(false);
+
+export function RouteLoading() {
+  return useContext(CrewPageContext) ? <CrewPageLoading /> : <LoadingPage />;
+}
+
+// Keep subsequent filter and search requests in the page's own results area.
+export function useInitialPageLoading(isLoading: boolean) {
+  const [hasLoaded, setHasLoaded] = useState(false);
+  useEffect(() => {
+    if (!isLoading) setHasLoaded(true);
+  }, [isLoading]);
+  return isLoading && !hasLoaded;
+}
+
 export function LoadingInline() {
   return (
     <span className="inline-flex items-center gap-2">
@@ -36,5 +61,4 @@ export function LoadingInline() {
     </span>
   );
 }
-
 

@@ -3,10 +3,13 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState, useCallback } from "react";
 import { useQuery } from "@/lib/data";
 import { Id } from "@/lib/types/data";
-import { Loading } from "@/components/Loading";
+import {
+  CrewPageLoading,
+  Loading,
+  useInitialPageLoading,
+} from "@/components/Loading";
 import { InventoryToolbar } from "@/components/inventory/InventoryToolbar";
 import { InventoryTable } from "@/components/inventory/InventoryTable";
-import { DailyVerseDivider } from "@/components/ui";
 
 function InventoryPage() {
   const [search, setSearch] = useState("");
@@ -28,33 +31,16 @@ function InventoryPage() {
     locationId: locationFilter,
   });
 
-  // Initial loading state only (don't blank out on search updates)
-  const isInitialLoad =
-    locations === undefined || (inventory === undefined && search === "");
+  const isInitialLoad = useInitialPageLoading(
+    locations === undefined || inventory === undefined
+  );
 
   if (isInitialLoad) {
-    return (
-      <div className="max-w-7xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <h1 className="text-2xl md:text-3xl font-bold text-foreground font-display tracking-tight">
-            庫存
-          </h1>
-        </div>
-        <DailyVerseDivider />
-        <Loading message="載入庫存..." />
-      </div>
-    );
+    return <CrewPageLoading />;
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl md:text-3xl font-bold text-foreground font-display tracking-tight">
-          庫存
-        </h1>
-      </div>
-      <DailyVerseDivider />
-
+    <div className="space-y-6">
       <InventoryToolbar
         search={search}
         onSearchChange={handleSearchChange}

@@ -1,7 +1,11 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useQuery } from "@/lib/data";
-import { Loading } from "@/components/Loading";
+import {
+  CrewPageLoading,
+  Loading,
+  useInitialPageLoading,
+} from "@/components/Loading";
 import { ErrorState } from "@/components/ErrorState";
 import {
   TodoFilters,
@@ -75,9 +79,12 @@ export function TodoBoard() {
   }, []);
 
   const isLoading = todosResult === undefined;
+  const isInitialLoad = useInitialPageLoading(isLoading);
   const hasError = todosResult === null;
   const total = todosResult?.total ?? 0;
   const groupedTasks = todosResult?.groups ?? {};
+
+  if (isInitialLoad) return <CrewPageLoading />;
 
   return (
     <div className="space-y-4">

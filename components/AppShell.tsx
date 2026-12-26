@@ -1,19 +1,31 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
-import {
-  CatchBoundary,
-  Link,
-  useRouter,
-  useRouterState,
-} from "@tanstack/react-router";
-import { usePathname } from "@/lib/navigation";
-import { useSession } from "@/lib/session";
+import { CatchBoundary, Link, useRouter } from "@tanstack/react-router";
+import { LogOut } from "lucide-react";
+import { usePathname, usePendingPage } from "@/lib/navigation";
+import { signOut, useSession } from "@/lib/session";
+import { Button } from "./ui/Button";
 import { Nav, navItems } from "./Nav";
-import { Loading, LoadingPage } from "./Loading";
+import { CrewPageContext, CrewPageLoading, LoadingPage } from "./Loading";
+import { DailyVerseDivider } from "./ui/DailyVerseDivider";
 import { usePageSwipe } from "./usePageSwipe";
 import logo from "@/src/crew.png";
 
-const loadCdfLayout = () => import("@/src/views/CdfLayout");
-const CdfLayout = lazy(loadCdfLayout);
+const loadCdfWorkspace = () => import("./cdf/workspace");
+const CdfWorkspace = lazy(async () => ({
+  default: (await loadCdfWorkspace()).CdfWorkspace,
+}));
+
+const pageGutters =
+  "pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] lg:px-6 lg:pr-[max(1.5rem,env(safe-area-inset-right))]";
+
+const settingsTitles: Record<string, string> = {
+  "/settings/locations": "位置設定",
+  "/settings/location-order": "位置排序",
+};
+
+function pageWidth(pathname: string) {
+  return pathname.split("/")[1] === "cdf" ? "max-w-[105rem]" : "max-w-7xl";
+}
 
 function previewPath(to: (typeof navItems)[number]["to"]) {
   return to === "/cdf" ? "/cdf/attendance" : to;
@@ -37,47 +49,40 @@ function usePreloadNeighbors(ready: boolean) {
       if (!item) continue;
       const route = router.routesByPath[previewPath(item.to)];
       void router.loadRouteChunk(route)?.catch(() => undefined);
-      if (item.to === "/cdf") void loadCdfLayout().catch(() => undefined);
+      if (item.to === "/cdf") void loadCdfWorkspace().catch(() => undefined);
     }
   }, [ready, router, section]);
-}
-
-function CdfLoading() {
-  return (
-    <div role="status" className="grid h-full place-items-center">
-      <Loading size="lg" message="載入課務紀錄..." />
-    </div>
-  );
 }
 
 // Only mount the adjacent page during a drag. Leave the active route and
 // browser history untouched until the gesture commits.
 function SwipePreview({ index, side }: { index: number; side: number }) {
   const router = useRouter();
-  const { to, label } = navItems[index];
+  const { to } = navItems[index];
   const Page = router.routesByPath[previewPath(to)].options.component;
-  const title = <h1 className="text-2xl font-bold font-display">{label}</h1>;
-  const fallback = to === "/cdf" ? <CdfLoading /> : title;
+  const fallback = <CrewPageLoading />;
   return (
     <div
       inert
       aria-hidden="true"
-      className="absolute inset-0 overflow-hidden bg-background px-3 py-6"
+      className={`absolute inset-0 overflow-hidden bg-background ${pageGutters}`}
       style={{ transform: `translateX(${side * 100}%)` }}
     >
-      <CatchBoundary getResetKey={() => to} errorComponent={() => title}>
-        <Suspense fallback={fallback}>
-          {!Page ? (
-            fallback
-          ) : to === "/cdf" ? (
-            <CdfLayout>
+      <div className={`mx-auto min-w-0 ${pageWidth(to)}`}>
+        <CatchBoundary getResetKey={() => to} errorComponent={CrewPageLoading}>
+          <Suspense fallback={fallback}>
+            {!Page ? (
+              fallback
+            ) : to === "/cdf" ? (
+              <CdfWorkspace>
+                <Page />
+              </CdfWorkspace>
+            ) : (
               <Page />
-            </CdfLayout>
-          ) : (
-            <Page />
-          )}
-        </Suspense>
-      </CatchBoundary>
+            )}
+          </Suspense>
+        </CatchBoundary>
+      </div>
     </div>
   );
 }
@@ -89,14 +94,20 @@ interface AppShellProps {
 export function AppShell({ children }: AppShellProps) {
   const { data: session, status } = useSession();
   const ready = status !== "loading" && Boolean(session);
-  const enteringCdf = useRouterState({
-    select: ({ isLoading, location, resolvedLocation }) =>
-      isLoading &&
-      location.pathname.split("/")[1] === "cdf" &&
-      resolvedLocation?.pathname.split("/")[1] !== "cdf",
-  });
+  const pathname = usePathname().replace(/\/$/, "");
+  const section = pathname.split("/")[1];
+  const title =
+    settingsTitles[pathname] ??
+    navItems.find((item) => item.section === section)?.label;
+  const pending = usePendingPage();
+  const pendingPage =
+    pending && !(section === "cdf" && pending.from.split("/")[1] === "cdf");
   usePreloadNeighbors(ready);
-  const { pageRef, preview, surfaceProps } = usePageSwipe(ready);
+  const { pageRef, swipeRegionRef, preview, surfaceProps } = usePageSwipe(ready);
+  // The swipe stays on screen until the navigation promise settles. Don't
+  // mount a second copy of the destination during that handoff.
+  const previewingDestination =
+    preview && navItems[preview.index].section === section;
 
   if (status === "loading" || !session) {
     return <LoadingPage />;
@@ -125,15 +136,52 @@ export function AppShell({ children }: AppShellProps) {
 
       <Nav />
 
-      <div
-        ref={pageRef}
-        className="relative isolate mb-[var(--crew-bottom-clearance,0px)] min-h-0 flex-1 lg:ml-[calc(var(--spacing-crew-rail)+env(safe-area-inset-left))]"
+      <main
+        ref={swipeRegionRef}
+        className="relative isolate mb-[var(--crew-bottom-clearance,0px)] min-h-0 flex-1 overflow-auto py-6 lg:ml-[calc(var(--spacing-crew-rail)+env(safe-area-inset-left))] lg:pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
       >
-        <main className="h-full overflow-auto py-6 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] lg:px-6 lg:pr-[max(1.5rem,env(safe-area-inset-right))] lg:pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-          {enteringCdf ? <CdfLoading /> : children}
-        </main>
-        {preview && <SwipePreview {...preview} />}
-      </div>
+        <div className="flex min-h-full flex-col gap-6">
+          <div className={pageGutters}>
+            <div className={`mx-auto min-w-0 space-y-6 ${pageWidth(pathname)}`}>
+              <div className="flex items-center justify-between">
+                {title && (
+                  <h1 className="text-2xl md:text-3xl font-bold text-foreground font-display tracking-tight">
+                    {title}
+                  </h1>
+                )}
+                {pathname === "/settings/profile" && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void signOut()}
+                  >
+                    <LogOut className="size-4" aria-hidden="true" />
+                    登出
+                  </Button>
+                )}
+              </div>
+              <DailyVerseDivider />
+            </div>
+          </div>
+          <CrewPageContext.Provider value={true}>
+            <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
+              <div ref={pageRef} className="crew-page-body relative flex-1">
+                <div className={pageGutters}>
+                  <div className={`mx-auto min-w-0 ${pageWidth(pathname)}`}>
+                    {previewingDestination ? null : pendingPage ? (
+                      <CrewPageLoading />
+                    ) : (
+                      children
+                    )}
+                  </div>
+                </div>
+                {preview && <SwipePreview {...preview} />}
+              </div>
+            </div>
+          </CrewPageContext.Provider>
+        </div>
+      </main>
     </div>
   );
 }

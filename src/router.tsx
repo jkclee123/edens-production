@@ -1,12 +1,12 @@
 import { createRouter } from "@tanstack/react-router";
 import { routeTree } from "./routeTree.gen";
-import { LoadingPage } from "@/components/Loading";
+import { RouteLoading } from "@/components/Loading";
 
 export function getRouter() {
   return createRouter({
     routeTree,
     scrollRestoration: true,
-    defaultPendingComponent: LoadingPage,
+    defaultPendingComponent: RouteLoading,
   });
 }
 

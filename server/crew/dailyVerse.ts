@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dailyVerseDate } from "@/lib/dailyVerseDate";
 import { CrewError, endpoint, noArgs } from "./shared";
 import { BOOK_ABBREVIATIONS, CHINESE_BOOK_NAMES } from "./verseBooks";
 
@@ -20,10 +21,6 @@ const translationResponse = z.object({
   chapter: z.object({ content: z.array(z.unknown()).optional() }).optional(),
   content: z.array(z.unknown()).optional(),
 });
-
-function today() {
-  return new Date().toISOString().slice(0, 10);
-}
 
 async function translate(reference: string) {
   const match = /^(.+?)\s+(\d+):(\d+)(?:-(\d+))?$/.exec(reference);
@@ -86,10 +83,12 @@ async function fetchEnglishVerse() {
 
 export const dailyVerse = {
   get: endpoint(noArgs, ({ DB }) =>
-    DB.prepare("SELECT * FROM dailyVerse WHERE date = ?").bind(today()).first()
+    DB.prepare("SELECT * FROM dailyVerse WHERE date = ?")
+      .bind(dailyVerseDate())
+      .first()
   ),
   refreshVerse: endpoint(noArgs, async ({ DB }) => {
-    const date = today();
+    const date = dailyVerseDate();
     const english = await fetchEnglishVerse();
     const translation = await translate(english.reference).catch(() => null);
     const { text, reference } = translation ?? english;

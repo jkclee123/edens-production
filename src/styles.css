@@ -29,6 +29,20 @@
   transition: none;
 }
 
+/* Keep the delay running when the router hands off to the page's data loader. */
+.crew-page-body:has(.crew-page-loading) {
+  animation: crew-page-loading-reveal 150ms step-end both;
+}
+
+.crew-page-loading {
+  visibility: var(--crew-loader-visibility, visible);
+}
+
+@keyframes crew-page-loading-reveal {
+  from { --crew-loader-visibility: hidden; }
+  to { --crew-loader-visibility: visible; }
+}
+
 @layer base {
   :root {
     color-scheme: dark;

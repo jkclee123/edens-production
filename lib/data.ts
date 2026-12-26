@@ -60,6 +60,25 @@ export function useMutation<K extends keyof Mutations>(name: K) {
   }).mutateAsync;
 }
 
+export function useCrewDailyVerse(date: string) {
+  const client = useQueryClient();
+  // A verse is shared across crew pages and has its own UTC-day lifecycle.
+  const query = useRemoteQuery({
+    queryKey: ["dailyVerse", date],
+    queryFn: ({ signal }) =>
+      request<Queries["dailyVerse.get"]>("dailyVerse.get", {}, signal),
+    enabled: typeof window !== "undefined",
+    staleTime: Infinity,
+    placeholderData: (previous) => previous ?? undefined,
+  });
+  const refresh = useRemoteMutation({
+    mutationFn: () => request("dailyVerse.refreshVerse", {}),
+    onSuccess: (_, refreshedDate: string) =>
+      client.invalidateQueries({ queryKey: ["dailyVerse", refreshedDate] }),
+  }).mutateAsync;
+  return { verse: query.data, refresh };
+}
+
 export function useLiveUpdates(expiresAt: number) {
   const client = useQueryClient();
   useEffect(() => {

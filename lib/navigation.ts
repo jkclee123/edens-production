@@ -1,4 +1,4 @@
-import { useLocation } from "@tanstack/react-router";
+import { useLocation, useRouterState } from "@tanstack/react-router";
 
 export function usePathname() {
   return useLocation({ select: (location) => location.pathname });
@@ -6,6 +6,19 @@ export function usePathname() {
 export function useSearchParams() {
   const location = useLocation();
   return new URLSearchParams(location.searchStr);
+}
+
+export function usePendingPage() {
+  return useRouterState({
+    select: ({ isLoading, location, resolvedLocation }) => {
+      const from = resolvedLocation?.pathname.replace(/\/$/, "");
+      const to = location.pathname.replace(/\/$/, "");
+      return isLoading && from && from !== to
+        ? { from, to }
+        : undefined;
+    },
+    structuralSharing: true,
+  });
 }
 
 export function callbackPath(input: string) {

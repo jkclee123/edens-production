@@ -40,6 +40,7 @@ export function usePageSwipe(ready: boolean) {
   const router = useRouter();
   const ref = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
+  const swipeRegionRef = useRef<HTMLElement>(null);
   const [preview, setPreview] = useState<{
     index: number;
     side: number;
@@ -49,9 +50,11 @@ export function usePageSwipe(ready: boolean) {
   useEffect(() => {
     const shell = ref.current;
     const page = pageRef.current;
-    if (!ready || !shell || !page) return;
+    const swipeRegion = swipeRegionRef.current;
+    if (!ready || !shell || !page || !swipeRegion) return;
     const surface = shell;
     const content = page;
+    const region = swipeRegion;
     const mobile = window.matchMedia(MOBILE_VIEWPORT);
     const reducedMotion = window.matchMedia(REDUCED_MOTION);
     let gesture: PageSwipeGesture | null = null;
@@ -151,7 +154,7 @@ export function usePageSwipe(ready: boolean) {
         !mobile.matches ||
         router.state.status !== "idle" ||
         !(event.target instanceof Element) ||
-        !canSwipeFrom(event.target, content, surface) ||
+        !canSwipeFrom(event.target, region, surface) ||
         document.querySelector(OPEN_DIALOG) ||
         (window.visualViewport?.scale ?? 1) > 1
       ) {
@@ -267,6 +270,7 @@ export function usePageSwipe(ready: boolean) {
 
   return {
     pageRef,
+    swipeRegionRef,
     preview,
     surfaceProps: { ref, onPointerDownCapture, onClickCapture },
   };
