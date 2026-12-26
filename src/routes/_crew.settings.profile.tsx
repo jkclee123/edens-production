@@ -196,7 +196,7 @@ function ProfileSettings() {
             toast.error("無法登出，請稍後再試。");
           });
         }}
-        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-gray-500 bg-gray-800 px-4 py-2 text-base font-medium text-red-400 transition-colors duration-200 hover:border-gray-400 hover:text-red-500 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 py-2 text-base font-medium text-error transition-colors duration-200 hover:border-error/60 hover:bg-error/10 active:bg-error/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-error disabled:cursor-not-allowed disabled:opacity-50"
       >
         <LogOut className="size-4" aria-hidden="true" />
         登出
