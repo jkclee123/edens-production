@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Undo2 } from "lucide-react";
+import { ChevronDown, Undo2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { closureStatus, lessons } from "@/lib/cdf/engine";
 import { holidayName } from "@/lib/cdf/holidays";
@@ -215,7 +215,7 @@ export function StudentRollCall({
         </div>
       </div>
       <p className="mt-3 text-xs text-text-muted">
-        輕觸課堂記錄出席，按箭嘴更改狀態。「全部出席」只會填寫待記錄的課堂。
+        輕觸課堂記錄出席，按箭嘴更改狀態。「全部標記」只會填寫待記錄的課堂。
       </p>
       <ul className="divide-y divide-border">
         {ordered.map(({ student, classes, active, pending }) => {
@@ -250,15 +250,30 @@ export function StudentRollCall({
                 {busy ? (
                   <span className="text-sm text-text-muted">儲存中…</span>
                 ) : pending.length ? (
-                  <button
-                    type="button"
-                    className={`${primaryClass} min-h-11 shrink-0`}
-                    aria-label={`${student.name} 全部出席（${pending.length} 堂待記錄）`}
-                    onClick={() => mark(pending, "出席")}
+                  <label
+                    className={`${primaryClass} relative min-h-11 shrink-0 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent`}
                   >
-                    <Check size={16} aria-hidden="true" />
-                    全部出席
-                  </button>
+                    全部標記
+                    <ChevronDown size={16} aria-hidden="true" />
+                    <select
+                      aria-label={`${student.name} 全部標記（${pending.length} 堂待記錄）`}
+                      value=""
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (value) mark(pending, value as Status);
+                      }}
+                    >
+                      <option value="" disabled>
+                        選擇全部 {pending.length} 堂的狀態
+                      </option>
+                      <MarkOptions
+                        targets={pending}
+                        studentId={student.id}
+                        bulk
+                      />
+                    </select>
+                  </label>
                 ) : (
                   active.length > 0 && (
                     <span
@@ -347,27 +362,38 @@ function ClassMark({
               onChange((event.target.value || null) as Status)
             }
           >
-            {statusOptions.map(({ value, label }) => (
-              <option
-                key={value}
-                value={value}
-                disabled={
-                  !!attendanceError(
-                    {
-                      ...lesson.attendance,
-                      [student.id]: (value || null) as Status,
-                    },
-                    isSubstitute(lesson)
-                  )
-                }
-              >
-                {label}
-                {(value === "天氣" || value === "假期") && "（整堂停課）"}
-              </option>
-            ))}
+            <MarkOptions targets={[item]} studentId={student.id} />
           </select>
         </label>
       )}
     </div>
   );
+}
+
+function MarkOptions({
+  targets,
+  studentId,
+  bulk = false,
+}: {
+  targets: RollCallClass[];
+  studentId: string;
+  bulk?: boolean;
+}) {
+  return statusOptions.map(({ value, label }) => {
+    if (bulk && !value) return null;
+    const disabled = targets.some(({ lesson }) =>
+      attendanceError(
+        { ...lesson.attendance, [studentId]: (value || null) as Status },
+        isSubstitute(lesson)
+      )
+    );
+    return (
+      <option key={value} value={value} disabled={disabled}>
+        {bulk && (value === "出席" || value === "缺席") && "全部"}
+        {label}
+        {(value === "天氣" || value === "假期") && "（整堂停課）"}
+        {value === "老師請假" && "（影響全班）"}
+      </option>
+    );
+  });
 }

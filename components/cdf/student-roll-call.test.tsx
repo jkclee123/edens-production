@@ -112,6 +112,16 @@ test("student roll call keeps rows stable, queues rapid taps, undoes a group and
   const page = win.document.body;
   const button = (name: string) =>
     page.querySelector<HTMLButtonElement>(`button[aria-label^="${name}"]`)!;
+  const bulk = () =>
+    page.querySelector<HTMLSelectElement>(
+      'select[aria-label^="Wong 全部標記"]'
+    )!;
+  const chooseAll = (status: string) =>
+    act(async () => {
+      const menu = bulk();
+      menu.value = status;
+      menu.dispatchEvent(new win.Event("change", { bubbles: true }));
+    });
   const order = () =>
     Array.from(page.querySelectorAll("h3"), (e) => e.textContent.trim());
   try {
@@ -120,7 +130,20 @@ test("student roll call keeps rows stable, queues rapid taps, undoes a group and
     expect(page.textContent).toContain("1 / 3 已點名");
     expect(page.textContent).not.toContain("Other");
     await act(async () => button("Chan 09:00 English").click());
-    await act(async () => button("Wong 全部出席").click());
+    expect(Array.from(bulk().options, (option) => option.value)).toEqual([
+      "",
+      "出席",
+      "缺席",
+      "學生請假",
+      "老師請假",
+      "假期",
+      "天氣",
+    ]);
+    // English already has a present classmate, so a class-wide closure is invalid.
+    expect(
+      bulk().querySelector('option[value="天氣"]')?.hasAttribute("disabled")
+    ).toBe(true);
+    await chooseAll("出席");
     expect(calls).toHaveLength(1);
     expect(page.querySelector("input")?.disabled).toBe(true);
     await act(async () => release());
@@ -153,12 +176,19 @@ test("student roll call keeps rows stable, queues rapid taps, undoes a group and
       marks: { [date + ":English"]: "缺席" },
     });
     fail = true;
-    await act(async () => button("Wong 全部出席").click());
+    await chooseAll("缺席");
     expect(page.querySelector('[role="alert"]')?.textContent).toContain(
       "紀錄已更新"
     );
     expect(page.textContent).toContain("2 / 3 已點名");
-    expect(button("Wong 全部出席")).toBeTruthy();
+    expect(bulk().value).toBe("");
+    fail = false;
+    await chooseAll("學生請假");
+    expect(calls.at(-1)).toEqual({
+      studentId: "Wong",
+      marks: { [date + ":Art"]: "學生請假", [date + ":English"]: "學生請假" },
+    });
+    expect(page.textContent).toContain("3 / 3 已點名");
     await act(async () =>
       page
         .querySelector<HTMLButtonElement>('button[aria-pressed="false"]')!
