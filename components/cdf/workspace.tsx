@@ -22,7 +22,7 @@ import {
 import { CdfEditor, type EditTarget } from "./edit/CdfEditor";
 import { DetailDialog, type DetailTarget } from "./details";
 import { lessons, today as hongKongToday } from "@/lib/cdf/engine";
-import type { Change, Data } from "@/lib/cdf/types";
+import type { Change, Data, Lesson } from "@/lib/cdf/types";
 import { normalizeEmail } from "@/lib/normalizeEmail";
 import {
   attendanceLinkDate,
@@ -39,6 +39,7 @@ import {
   type Snapshot,
   type SnapshotResponse,
 } from "./workspace-data";
+import type { StudentMark } from "./student-roll-call";
 import type { AttendanceSave } from "./attendance-form";
 
 const sections = {
@@ -360,6 +361,25 @@ function SignedInWorkspace({ children, previewing }: WorkspaceProps) {
     );
     if (!latest || !canRecordAttendance(value.data, latest))
       throw new Error("你沒有記錄本堂課出席的權限。");
+    await postAttendance(value, {
+      operation: "recordAttendance",
+      date: lesson.date,
+      lessonId: lesson.id,
+      attendance: marks,
+    });
+  };
+
+  async function postAttendance(
+    value: Snapshot,
+    body:
+      | ({ operation: "recordStudentAttendance"; date: string } & StudentMark)
+      | {
+          operation: "recordAttendance";
+          date: string;
+          lessonId: string;
+          attendance: Lesson["attendance"];
+        }
+  ) {
     if (attendanceWrite.current) throw new Error("請等待其他出席紀錄儲存。");
     const write = new AbortController();
     attendanceWrite.current = write;
@@ -369,20 +389,14 @@ function SignedInWorkspace({ children, previewing }: WorkspaceProps) {
         response = await fetch("/api/cdf", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            operation: "recordAttendance",
-            revision,
-            date: lesson.date,
-            lessonId: lesson.id,
-            attendance: marks,
-          }),
+          body: JSON.stringify({ ...body, revision: value.revision }),
           signal: write.signal,
         });
       } catch {
         throw new Error("暫時無法連線，請稍後重試。");
       }
 
-      if (write.signal.aborted) return;
+      if (write.signal.aborted) throw new Error("已停止儲存出席紀錄。");
       if (response.status === 401) {
         read.current?.abort();
         read.current = null;
@@ -405,12 +419,35 @@ function SignedInWorkspace({ children, previewing }: WorkspaceProps) {
             : "無法儲存出席紀錄，請稍後重試。"
         );
       }
+      const result = (await response.json()) as { revision?: number | string };
       await refresh(true);
+      if (body.operation === "recordAttendance") return value.revision;
+      if (!result.revision || current.current?.revision !== result.revision) {
+        throw new Error("已儲存，但紀錄有更新或未能重新載入，請核對出席紀錄。");
+      }
+      return result.revision;
     } finally {
       if (attendanceWrite.current === write) attendanceWrite.current = null;
     }
-  };
+  }
 
+  async function saveStudentAttendance(
+    revision: Snapshot["revision"],
+    date: string,
+    mark: StudentMark
+  ) {
+    const value = current.current;
+    if (!value || value.revision !== revision)
+      throw new Error("紀錄已更新，請核對後再點名。");
+    return postAttendance(value, {
+      operation: "recordStudentAttendance",
+      date,
+      ...mark,
+    });
+  }
+
+  const detailSnapshot =
+    snapshot?.canEdit && detailTarget?.kind !== "day" ? detail?.snapshot : snapshot;
   const month = periodMonth || today.slice(0, 7);
   const week = periodWeek || (today ? monday(today) : "");
   const unassigned =
@@ -491,15 +528,20 @@ function SignedInWorkspace({ children, previewing }: WorkspaceProps) {
           <ErrorState title="無法載入資料" message={error} />
         </div>
       )}
-      {snapshot && detail && detailTarget && (
+      {snapshot && detailSnapshot && detailTarget && (
         <DetailDialog
           key={detailTarget.kind === "day" ? detailTarget.date : undefined}
-          data={snapshot.canEdit ? detail.snapshot.data : snapshot.data}
+          data={detailSnapshot.data}
           target={detailTarget}
           onClose={closeModal}
           onEdit={
             snapshot.canEdit
-              ? (target) => openEditor(target, detail.snapshot)
+              ? (target) => openEditor(target, detailSnapshot)
+              : undefined
+          }
+          rollCall={
+            detailTarget.kind === "day" && !unassigned
+              ? { revision: snapshot.revision, save: saveStudentAttendance }
               : undefined
           }
           attendance={

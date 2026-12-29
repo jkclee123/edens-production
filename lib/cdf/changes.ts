@@ -97,9 +97,22 @@ function verifyTransfer(data: Data, source: Lesson, destination: Lesson) {
   }
 }
 
+export function applyLessonEdits(data: Data, values: Lesson[], date: string): Data {
+  const editedLessons = values.map(savedLesson);
+  const next = { ...data, lessons: editedLessons.reduce(upsert<Lesson>, data.lessons) };
+  next.historical_hours = supersedeHistoricalHours(data, next, date);
+  const [problem] = validate({
+    ...next,
+    lessons: next.lessons.filter(lesson => lesson.date === date),
+    historical_hours: next.historical_hours.filter(row => row.date === date),
+    historical_attendance: [],
+  }, { changedLessonIds: new Set(editedLessons.map(({ id }) => id)) });
+  if (problem) throw new Error(problem);
+  return next;
+}
+
 export function applyChange(data: Data, change: Change): Data {
   let next: Data;
-  let editedLessons: Lesson[] | undefined;
   switch (change.kind) {
     case "student":
       next = { ...data, students: upsert(data.students, change.value) };
@@ -107,12 +120,8 @@ export function applyChange(data: Data, change: Change): Data {
     case "teacher":
       next = { ...data, teachers: upsert(data.teachers, change.value) };
       break;
-    case "lesson": {
-      const lesson = savedLesson(change.value);
-      next = { ...data, lessons: upsert(data.lessons, lesson) };
-      editedLessons = [lesson];
-      break;
-    }
+    case "lesson":
+      return applyLessonEdits(data, [change.value], change.value.date);
     case "slot":
       next = { ...data, timetable: editSlot(data.timetable, change) };
       break;
@@ -120,27 +129,12 @@ export function applyChange(data: Data, change: Change): Data {
       const source = savedLesson(change.value);
       const destination = savedLesson(change.destination);
       verifyTransfer(data, source, destination);
-      next = { ...data, lessons: upsert(upsert(data.lessons, source), destination) };
-      editedLessons = [source, destination];
-      break;
+      return applyLessonEdits(data, [source, destination], source.date);
     }
     case "slots":
       if (!change.values.length) throw new Error("Select at least one timetable version.");
       next = { ...data, timetable: change.values.reduce(editSlot, data.timetable) };
       break;
-  }
-
-  if (editedLessons) {
-    const [{ date }] = editedLessons;
-    next.historical_hours = supersedeHistoricalHours(data, next, date);
-    const [problem] = validate({
-      ...next,
-      lessons: next.lessons.filter(lesson => lesson.date === date),
-      historical_hours: next.historical_hours.filter(row => row.date === date),
-      historical_attendance: [],
-    }, { changedLessonIds: new Set(editedLessons.map(({ id }) => id)) });
-    if (problem) throw new Error(problem);
-    return next;
   }
 
   const [problem] = validate(next, change.kind === "slot" || change.kind === "slots"

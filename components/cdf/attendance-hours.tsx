@@ -105,17 +105,18 @@ export function AttendancePage({
     selectedDate
   );
   const todayInWeek = days.find((date) => date === today);
-  const weekRollCallDate = priorityDate ?? todayInWeek ?? week;
   const dayDate =
     days.find((date) => date === selectedDate) ??
     todayInWeek ??
-    weekRollCallDate;
+    priorityDate ??
+    week;
   // When the day has records, it is also the weekly table's priority date.
   const dayRows = orderedStudents.flatMap((student) => {
     const items = index.get(student.id)?.get(dayDate);
     return items ? [{ student, items }] : [];
   });
-  const openRollCall = (date: string) => onDetail({ kind: "day", date });
+  const openRollCall = (date: string) =>
+    onDetail({ kind: "day", date, teacherId });
 
   return (
     <section aria-label="出席紀錄" className={panelClass}>
@@ -135,16 +136,7 @@ export function AttendancePage({
           />
         )}
         {(canEdit || data.teachers.length > 0) && (
-          <>
-            <RollCallButton
-              className="md:hidden"
-              onClick={() => openRollCall(dayDate)}
-            />
-            <RollCallButton
-              className="max-md:hidden"
-              onClick={() => openRollCall(weekRollCallDate)}
-            />
-          </>
+          <RollCallButton onClick={() => openRollCall(dayDate)} />
         )}
       </div>
       <div className="md:hidden">
@@ -273,17 +265,11 @@ export function AttendancePage({
   );
 }
 
-function RollCallButton({
-  className,
-  onClick,
-}: {
-  className: string;
-  onClick: () => void;
-}) {
+function RollCallButton({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
-      className={`${primaryClass} ml-auto max-sm:min-h-10 max-sm:px-4 ${className}`}
+      className={`${primaryClass} ml-auto max-sm:min-h-10 max-sm:px-4`}
       onClick={onClick}
     >
       <CalendarCheck aria-hidden="true" size={16} /> 點名

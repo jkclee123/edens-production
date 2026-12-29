@@ -9,6 +9,7 @@ import {
 import {
   accessFor,
   recordAttendance,
+  recordStudentAttendance,
   saveChange,
   viewerRevision,
 } from "./changes";
@@ -122,6 +123,32 @@ export async function handleCdf(
       return failure(415, "請求格式錯誤。");
     }
     const input = fields(await request.json().catch(() => null));
+    if (input.operation === "recordStudentAttendance") {
+      const { revision, date, studentId } = input;
+      const marks = parseAttendance(input.marks);
+      if (
+        !(
+          (typeof revision === "number" && Number.isSafeInteger(revision)) ||
+          (typeof revision === "string" && revision)
+        ) ||
+        typeof date !== "string" ||
+        typeof studentId !== "string" ||
+        !studentId ||
+        marks === null
+      ) {
+        return failure(400, "請檢查點名資料。");
+      }
+      const nextRevision = await recordStudentAttendance(
+        db,
+        actor,
+        revision,
+        date,
+        studentId,
+        marks
+      );
+      return success({ ok: true, revision: nextRevision });
+    }
+
     if (input?.operation === "recordAttendance") {
       const { revision, date, lessonId } = input;
       const attendance = parseAttendance(input.attendance);

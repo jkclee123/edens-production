@@ -1,9 +1,9 @@
-
 import { useEffect, useRef, useState } from "react";
 import { CalendarCheck, Pencil, X } from "lucide-react";
 import { closureStatus, hours, lessons } from "@/lib/cdf/engine";
 import { holidayName } from "@/lib/cdf/holidays";
 import type { Data, Lesson, Student } from "@/lib/cdf/types";
+import { StudentRollCall, type RollCallActions } from "./student-roll-call";
 import { AttendanceForm, type AttendanceSave } from "./attendance-form";
 import {
   actionClass,
@@ -37,7 +37,7 @@ export type DetailTarget =
       items: AttendanceItem[];
       lessonId?: string;
     }
-  | { kind: "day"; date: string };
+  | { kind: "day"; date: string; teacherId?: string };
 
 type AttendanceActions = {
   revision: string;
@@ -51,13 +51,17 @@ export function DetailDialog({
   onClose,
   onEdit,
   attendance,
+  rollCall,
 }: {
   data: Data;
   target: DetailTarget;
   onClose: () => void;
   onEdit?: (target: EditTarget) => void;
   attendance?: AttendanceActions;
+  rollCall?: RollCallActions;
 }) {
+  const [saving, setSaving] = useState(false);
+  const [byClass, setByClass] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [date, setDate] = useState(
     target.kind === "lesson" ? target.lesson.date : target.date
@@ -81,11 +85,11 @@ export function DetailDialog({
       aria-labelledby="cdf-detail-title"
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        if (!saving) onClose();
       }}
       className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-xl border border-border bg-surface p-0 text-foreground shadow-xl backdrop:bg-black/75"
     >
-      <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-border bg-surface px-4 py-3">
+      <div className="sticky top-0 z-10 flex min-h-14 items-start justify-between gap-4 border-b border-border bg-surface px-4 py-3">
         <div>
           <h2 id="cdf-detail-title" className="text-lg font-semibold">
             {title}
@@ -100,6 +104,7 @@ export function DetailDialog({
           type="button"
           className={`${actionClass} min-h-8 px-2`}
           aria-label="關閉詳情"
+          disabled={saving}
           onClick={onClose}
         >
           <X size={16} aria-hidden="true" />
@@ -108,23 +113,63 @@ export function DetailDialog({
       <div className="grid gap-3 p-4">
         {target.kind === "day" && (
           <>
-            <label className="flex flex-wrap items-center gap-2 text-sm text-text-muted">
-              點名日期
-              <input
-                type="date"
-                className={fieldClass}
-                value={date}
-                onChange={(event) => {
-                  if (isDate(event.target.value)) setDate(event.target.value);
-                }}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-sm text-text-muted">
+                <span className="sr-only">點名日期</span>
+                <input
+                  type="date"
+                  disabled={saving}
+                  className={fieldClass}
+                  value={date}
+                  onChange={(event) => {
+                    if (isDate(event.target.value)) setDate(event.target.value);
+                  }}
+                />
+              </label>
+              {rollCall && (
+                <div
+                  role="group"
+                  aria-label="點名方式"
+                  className="flex gap-1 rounded-lg bg-background p-1"
+                >
+                  {["按學生", "按課堂"].map((label, index) => (
+                    <button
+                      key={label}
+                      type="button"
+                      disabled={saving}
+                      aria-pressed={byClass === Boolean(index)}
+                      className="min-h-9 rounded-md px-2 text-sm text-text-muted aria-pressed:bg-violet-950 aria-pressed:text-violet-200"
+                      onClick={() => setByClass(Boolean(index))}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {target.teacherId && onEdit && (
+              <p className="text-sm text-text-muted">
+                教師 · {teacherName(data, target.teacherId)}
+              </p>
+            )}
+            {rollCall && !byClass ? (
+              <StudentRollCall
+                key={date}
+                data={data}
+                date={date}
+                teacherId={attendance ? data.teachers[0]?.id : target.teacherId}
+                actions={rollCall}
+                onSaving={setSaving}
               />
-            </label>
-            <DayLessons
-              data={data}
-              date={date}
-              onEdit={onEdit}
-              attendance={attendance}
-            />
+            ) : (
+              <DayLessons
+                data={data}
+                date={date}
+                teacherId={target.teacherId}
+                onEdit={onEdit}
+                attendance={attendance}
+              />
+            )}
           </>
         )}
         {target.kind === "lesson" && (
@@ -154,6 +199,7 @@ export function DetailDialog({
 }
 
 function DayLessons({
+  teacherId,
   data,
   date,
   onEdit,
@@ -161,11 +207,13 @@ function DayLessons({
 }: {
   data: Data;
   date: string;
+  teacherId?: string;
   onEdit?: (target: EditTarget) => void;
   attendance?: AttendanceActions;
 }) {
+  const scope = attendance ? data.teachers[0]?.id : teacherId;
   const records = lessons(data, date, date).filter(
-    (lesson) => !attendance || actualTeacher(lesson) === data.teachers[0]?.id
+    (lesson) => !scope || actualTeacher(lesson) === scope
   );
   if (!records.length) {
     const holiday = holidayName(date);
@@ -218,7 +266,10 @@ function LessonDetail({
       ? [[student.id, item.status] as const]
       : Object.entries(lesson.attendance).map(
           ([id, mark]) =>
-            [id, lesson.cancelled ? "已取消" : mark ?? closure ?? null] as const
+            [
+              id,
+              lesson.cancelled ? "已取消" : (mark ?? closure ?? null),
+            ] as const
         );
   const teacherMissed =
     marks.length > 0 && marks.every(([, mark]) => mark === "老師請假");

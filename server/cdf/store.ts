@@ -182,9 +182,13 @@ export async function loadCdfForChange(
 export async function loadCdfForLessonDate(
   db: D1Database,
   date: string,
-  email?: string
+  email?: string,
+  includeHistoricalAttendance = false
 ) {
-  const { rows, context } = await loadRows(db, lessonDateFilters(date), email);
+  const filters = lessonDateFilters(date);
+  if (includeHistoricalAttendance)
+    filters.historical_attendance = filters.lessons;
+  const { rows, context } = await loadRows(db, filters, email);
   return { rows, data: valuesFrom(rows), context };
 }
 
