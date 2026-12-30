@@ -20,6 +20,11 @@ import {
   weeklyAttendanceOrder,
 } from "./view-data";
 
+const rollCall = {
+  revision: 1,
+  async save() { return 2; },
+};
+
 test("attendance links require one calendar date in a representable week", () => {
   assert.equal(attendanceLinkDate(["2026-12-27"]), "2026-12-27");
   assert.equal(attendanceLinkDate(["2028-02-29"]), "2028-02-29");
@@ -239,6 +244,7 @@ test("weekly attendance uses pending-first order automatically and teacher order
         today: dates[1],
         canEdit: true,
         linkedAttendanceDate,
+        rollCall,
         onWeek() {},
         onDetail() {},
       })
@@ -372,6 +378,7 @@ test("shows the lesson mark and lists former students in the editor table", () =
       week: date,
       today: date,
       canEdit: true,
+      rollCall,
       onWeek() {},
       onDetail() {},
     })
@@ -383,7 +390,7 @@ test("shows the lesson mark and lists former students in the editor table", () =
   assert.match(html, /Former Student/);
   assert.doesNotMatch(html, /搜尋學生|aria-label="Former Student/);
   assert.match(html, /aria-label="[^"]*學生請假/);
-  assert.doesNotMatch(html, /16:00|17:00/);
+  assert.doesNotMatch(html.match(/<table.*?<\/table>/)?.[0] ?? "", /16:00|17:00/);
   assert.doesNotMatch(html, /全日紀錄|舊紀錄（按日）/);
   assert.equal(index(data)?.get(date)?.length, 1);
   assert.deepEqual(

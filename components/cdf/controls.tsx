@@ -260,7 +260,7 @@ export function PeriodControl({
   );
 }
 
-const statusColors: Record<string, string> = {
+export const statusColors: Record<string, string> = {
   已取消: "bg-rose-950 text-rose-200",
   代課: "bg-emerald-950 text-emerald-200",
   出席: "bg-emerald-950 text-emerald-300",

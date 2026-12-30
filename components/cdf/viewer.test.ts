@@ -39,6 +39,7 @@ const props = {
   onMonth() {},
   onDetail() {},
   onEdit() {},
+  rollCall: { revision: 1, async save() { return 2; } },
 };
 
 test("teacher filters omit inactive teachers while retaining their past records", () => {
@@ -74,7 +75,7 @@ test("assigned viewers see scoped records without all-teacher controls", () => {
   assert.match(attendance, /Student One/);
   assert.match(attendance, /出席/);
   assert.match(attendance, /Teacher One/);
-  assert.doesNotMatch(attendance, /09:00|10:00/);
+  assert.doesNotMatch(weekTable(attendance), /09:00|10:00/);
   assert.match(attendance, /> 點名<\/button>/);
   assert.doesNotMatch(attendance, /所有教師|全部教師|全體教師/);
 
@@ -119,8 +120,9 @@ test("viewer attendance shows pending saved substitutions and planned lessons fo
   assert.match(attendance, /顯示 2 位學生 · 2 個日期/);
   assert.doesNotMatch(
     attendance,
-    /Student Three|Student One、10月6日|09:00|11:00/
+    /Student Three|Student One、10月6日/
   );
+  assert.doesNotMatch(weekTable(attendance), /09:00|11:00/);
 
   const profile = renderToStaticMarkup(createElement(ProfilesPage, {
     ...props, data: { ...weekData, lessons: [] }, kind: "students", personId: "S2",
@@ -311,7 +313,7 @@ test("attendance shows records for the selected Monday to Sunday across years", 
   assert.match(html, /aria-label="下一週"/);
   assert.match(html, />本週<\/button>/);
   assert.match(html, /aria-label="首個完整課表週"/);
-  const table = html.match(/<table.*?<\/table>/)?.[0] ?? "";
+  const table = weekTable(html);
   assert.deepEqual(
     [...table.matchAll(/<time datetime="([^"]+)"/gi)].map((match) => match[1]),
     ["2026-12-28", "2026-12-30", "2027-01-03"]
@@ -322,6 +324,10 @@ function dayView(html: string) {
   return (
     html.match(/<div class="md:hidden">(.*?)<div class="hidden md:block">/)?.[1] ?? ""
   );
+}
+
+function weekTable(html: string) {
+  return html.match(/<table.*?<\/table>/)?.[0] ?? "";
 }
 
 test("the linked attendance day stays selected after midnight", () => {
@@ -340,7 +346,8 @@ test("the linked attendance day stays selected after midnight", () => {
   }));
   assert.match(html, /2026年12月21日 至 12月27日出席紀錄/);
   assert.match(dayView(html), /aria-label="2026年12月27日星期日" aria-pressed="true"/);
-  assert.match(dayView(html), /aria-label="Student One、12月27日、出席 Teacher One"/);
+  assert.match(dayView(html), /Student One.*<select[^>]+aria-label="[^"]*Student One[^"]*09:00[^"]*Teacher One[^"]*出席狀態"/);
+  assert.match(weekTable(html), /aria-label="Student One、12月27日、出席 Teacher One"/);
 });
 
 test("the mobile date strip selects today even without records and includes all seven dates across years", () => {
@@ -416,8 +423,9 @@ test("a past mobile week defaults to the first pending date and shows only its s
   assert.match(mobile, /aria-label="2026年10月6日星期二" aria-pressed="true"/);
   assert.match(
     mobile,
-    /Pending Student.*F\.2.*待記錄 Teacher One、學生請假 Teacher One.*Student One.*F\.1/
+    /Pending Student.*F\.2.*待記錄.*學生請假.*Student One.*F\.1/
   );
+  assert.doesNotMatch(mobile, /<select\b/);
   assert.doesNotMatch(mobile, /Earlier Student/);
 
   const recorded = render({ ...weekData, lessons: weekData.lessons.slice(0, 1) });

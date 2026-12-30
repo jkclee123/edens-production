@@ -39,7 +39,7 @@ import {
   type Snapshot,
   type SnapshotResponse,
 } from "./workspace-data";
-import type { StudentMark } from "./student-roll-call";
+import type { RollCallActions, StudentMark } from "./student-roll-call";
 import type { AttendanceSave } from "./attendance-form";
 
 const sections = {
@@ -60,6 +60,7 @@ type Workspace = {
   month: string;
   week: string;
   linkedAttendanceDate?: string;
+  rollCall: RollCallActions;
   onMonth: (month: string) => void;
   onWeek: (week: string) => void;
   onEdit: (target: EditTarget) => void;
@@ -464,6 +465,7 @@ function SignedInWorkspace({ children, previewing }: WorkspaceProps) {
           today,
           month,
           week,
+          rollCall: { revision: snapshot.revision, save: saveStudentAttendance },
           linkedAttendanceDate: snapshot.canEdit
             ? linkedAttendanceDate
             : undefined,
@@ -541,7 +543,7 @@ function SignedInWorkspace({ children, previewing }: WorkspaceProps) {
           }
           rollCall={
             detailTarget.kind === "day" && !unassigned
-              ? { revision: snapshot.revision, save: saveStudentAttendance }
+              ? workspace?.rollCall
               : undefined
           }
           attendance={

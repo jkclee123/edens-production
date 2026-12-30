@@ -10,6 +10,7 @@ import {
   statusOptions,
 } from "./edit/editChanges";
 import {
+  type AttendanceItem,
   actualTeacher,
   attendanceIndex,
   isSubstitute,
@@ -32,18 +33,32 @@ function studentRows(data: Data, date: string, teacherId?: string) {
     teacherId,
     includePending: true,
   });
+  return rollCallRows(
+    data,
+    date,
+    data.students.flatMap((student) => {
+      const items = index.get(student.id)?.get(date);
+      return items ? [{ student, items }] : [];
+    })
+  );
+}
+
+export function rollCallRows(
+  data: Data,
+  date: string,
+  rows: { student: Data["students"][number]; items: AttendanceItem[] }[]
+) {
   // Recording attendance for a classmate must not hide imported teacher leave.
   const historicalLeave = new Set<string>();
-  for (const days of index.values()) {
-    for (const item of days.get(date) ?? []) {
+  for (const { items } of rows) {
+    for (const item of items) {
       if (item.historical) historicalLeave.add(item.lesson.id);
     }
   }
-  return data.students.flatMap((student) => {
-    const items = index.get(student.id)?.get(date);
-    if (!items) return [];
+  return rows.map(({ student, items }) => {
     const classes = items
-      .map(({ lesson, historical }) => {
+      .map((item) => {
+        const { lesson, historical } = item;
         const mark = lesson.attendance[student.id];
         const closed = lesson.cancelled
           ? "已取消"
@@ -53,7 +68,7 @@ function studentRows(data: Data, date: string, teacherId?: string) {
               ? "老師請假"
               : null));
         return {
-          lesson,
+          ...item,
           mark,
           closed,
           teacher: teacherName(data, actualTeacher(lesson)),
@@ -72,12 +87,78 @@ function studentRows(data: Data, date: string, teacherId?: string) {
       );
     const active = classes.filter((item) => item.editable && !item.closed);
     const pending = active.filter((item) => item.mark === null);
-    return [{ student, classes, active, pending }];
+    return { student, classes, active, pending };
   });
 }
 
-type RollCallClass = ReturnType<typeof studentRows>[number]["classes"][number];
+export type RollCallRow = ReturnType<typeof rollCallRows>[number];
+type RollCallClass = RollCallRow["classes"][number];
+
+// Keep the opening order even as saved marks arrive or the workspace refreshes.
+export function useOpeningOrder(rows: RollCallRow[]) {
+  const [order] = useState(
+    () => new Map(rows.map(({ student }, index) => [student.id, index]))
+  );
+  return [...rows].sort(
+    (a, b) =>
+      (order.get(a.student.id) ?? Infinity) -
+      (order.get(b.student.id) ?? Infinity)
+  );
+}
+
 type Write = { change: StudentMark; undo?: StudentMark; name: string };
+
+type QueuedWrite = Write & { date: string };
+
+export function useAttendanceSaves(
+  actions: RollCallActions,
+  date: string,
+  onSaving?: (saving: boolean) => void
+) {
+  const queue = useRef<QueuedWrite[]>([]);
+  const [saving, setSaving] = useState<QueuedWrite[]>([]);
+  const [last, setLast] = useState<{
+    revision: Revision;
+    name: string;
+    undo?: StudentMark;
+  }>();
+  const [error, setError] = useState("");
+
+  // Rapid taps on different students must use successive server revisions.
+  async function enqueue(write: Write) {
+    const writes = queue.current;
+    if (
+      writes.some(({ change }) => change.studentId === write.change.studentId)
+    )
+      return;
+    writes.push({ ...write, date });
+    setSaving([...writes]);
+    if (writes.length > 1) return;
+    onSaving?.(true);
+    setError("");
+    let revision = actions.revision;
+    try {
+      while (writes.length) {
+        const { change, undo, name, date } = writes[0];
+        revision = await actions.save(revision, date, change);
+        setLast({ revision, name, undo });
+        writes.shift();
+        setSaving([...writes]);
+      }
+    } catch (cause) {
+      const names = writes.map(({ name }) => name).join("、");
+      setError(
+        `${names} · ${cause instanceof Error ? cause.message : "未能儲存出席紀錄。"}${writes.length > 1 ? " 後續點名已暫停，請核對並重試。" : ""}`
+      );
+      writes.length = 0;
+      setSaving([]);
+    } finally {
+      onSaving?.(false);
+    }
+  }
+
+  return { enqueue, saving, last, error };
+}
 
 export function StudentRollCall({
   data,
@@ -93,61 +174,18 @@ export function StudentRollCall({
   onSaving: (saving: boolean) => void;
 }) {
   const rows = useMemo(
-    () => studentRows(data, date, teacherId),
+    () =>
+      studentRows(data, date, teacherId).sort(
+        (a, b) => Number(!!b.pending.length) - Number(!!a.pending.length)
+      ),
     [data, date, teacherId]
   );
-  // Keep the opening order even as saved marks arrive or the workspace refreshes.
-  const [order] = useState(
-    () =>
-      new Map(
-        [...rows]
-          .sort(
-            (a, b) => Number(!!b.pending.length) - Number(!!a.pending.length)
-          )
-          .map(({ student }, index) => [student.id, index])
-      )
+  const ordered = useOpeningOrder(rows);
+  const { enqueue, saving, last, error } = useAttendanceSaves(
+    actions,
+    date,
+    onSaving
   );
-  const queue = useRef<Write[]>([]);
-  const [saving, setSaving] = useState<string[]>([]);
-  const [last, setLast] = useState<{
-    revision: Revision;
-    name: string;
-    undo?: StudentMark;
-  }>();
-  const [error, setError] = useState("");
-
-  // Rapid taps on different students must use successive server revisions.
-  async function enqueue(write: Write) {
-    const writes = queue.current;
-    if (
-      writes.some(({ change }) => change.studentId === write.change.studentId)
-    )
-      return;
-    writes.push(write);
-    setSaving(writes.map(({ change }) => change.studentId));
-    if (writes.length > 1) return;
-    onSaving(true);
-    setError("");
-    let revision = actions.revision;
-    try {
-      while (writes.length) {
-        const { change, undo, name } = writes[0];
-        revision = await actions.save(revision, date, change);
-        setLast({ revision, name, undo });
-        writes.shift();
-        setSaving(writes.map(({ change }) => change.studentId));
-      }
-    } catch (cause) {
-      const names = writes.map(({ name }) => name).join("、");
-      setError(
-        `${names} · ${cause instanceof Error ? cause.message : "未能儲存出席紀錄。"}${writes.length > 1 ? " 後續點名已暫停，請核對並重試。" : ""}`
-      );
-      writes.length = 0;
-      setSaving([]);
-    } finally {
-      onSaving(false);
-    }
-  }
 
   if (!rows.length) {
     const holiday = holidayName(date);
@@ -161,11 +199,6 @@ export function StudentRollCall({
   const done = total - rows.filter(({ pending }) => pending.length).length;
   const saved = last?.revision === actions.revision ? last : undefined;
   const undo = saved?.undo;
-  const ordered = [...rows].sort(
-    (a, b) =>
-      (order.get(a.student.id) ?? Infinity) -
-      (order.get(b.student.id) ?? Infinity)
-  );
   return (
     <div className="min-w-0">
       <div className="sticky top-14 z-[5] -mx-4 border-b border-border bg-surface px-4 pb-2">
@@ -219,7 +252,9 @@ export function StudentRollCall({
       </p>
       <ul className="divide-y divide-border">
         {ordered.map(({ student, classes, active, pending }) => {
-          const busy = saving.includes(student.id);
+          const busy = saving.some(
+            ({ change }) => change.studentId === student.id
+          );
           function mark(targets: RollCallClass[], status: Status) {
             void enqueue({
               name: student.name,
@@ -370,7 +405,7 @@ function ClassMark({
   );
 }
 
-function MarkOptions({
+export function MarkOptions({
   targets,
   studentId,
   bulk = false,

@@ -1,10 +1,9 @@
-
-import { CalendarCheck, ChevronRight } from "lucide-react";
+import { CalendarCheck, ChevronDown, LoaderCircle } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { totals, week as weekLessons } from "@/lib/cdf/engine";
 import { holidayName } from "@/lib/cdf/holidays";
-import type { Data, Student } from "@/lib/cdf/types";
+import type { Data, Status, Student } from "@/lib/cdf/types";
 import {
   DayColumns,
   Empty,
@@ -12,6 +11,7 @@ import {
   ScrollTable,
   SearchField,
   StatusTag,
+  statusColors,
   TeacherFilter,
   dateTone,
   panelClass,
@@ -36,6 +36,14 @@ import {
   weeklyAttendanceOrder,
   type AttendanceItem,
 } from "./view-data";
+import {
+  MarkOptions,
+  rollCallRows,
+  useAttendanceSaves,
+  useOpeningOrder,
+  type RollCallActions,
+  type RollCallRow,
+} from "./student-roll-call";
 import type { DetailTarget } from "./details";
 
 type MonthProps = {
@@ -58,6 +66,7 @@ export function AttendancePage({
   onDetail,
   canEdit,
   linkedAttendanceDate,
+  rollCall,
 }: {
   data: Data;
   week: string;
@@ -66,6 +75,7 @@ export function AttendancePage({
   canEdit: boolean;
   onDetail: (target: DetailTarget) => void;
   linkedAttendanceDate?: string;
+  rollCall: RollCallActions;
 }) {
   const [selectedTeacher, setTeacherId] = useState("");
   const [selectedDate, setSelectedDate] = useState(linkedAttendanceDate);
@@ -115,6 +125,7 @@ export function AttendancePage({
     const items = index.get(student.id)?.get(dayDate);
     return items ? [{ student, items }] : [];
   });
+  const { enqueue, saving, error } = useAttendanceSaves(rollCall, dayDate);
   const openRollCall = (date: string) =>
     onDetail({ kind: "day", date, teacherId });
 
@@ -176,27 +187,32 @@ export function AttendancePage({
         <h2 className="px-3 pt-3 text-sm font-semibold">
           {displayDate(dayDate)}
         </h2>
+        {error && (
+          <p
+            role="alert"
+            className="sticky top-0 z-10 bg-surface px-3 py-2 text-sm text-amber-300"
+          >
+            {error}
+          </p>
+        )}
         {dayRows.length ? (
-          <ul className="divide-y divide-border px-3 pb-1">
-            {dayRows.map(({ student, items }) => (
-              <li
-                key={student.id}
-                className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-2 py-2"
-              >
-                <div className="text-sm [overflow-wrap:anywhere]">
-                  <AttendanceStudent student={student} />
-                </div>
-                <AttendanceDetailsButton
-                  student={student}
-                  date={dayDate}
-                  items={items}
-                  teacherName={teacherName}
-                  onDetail={onDetail}
-                  compact
-                />
-              </li>
-            ))}
-          </ul>
+          <MobileAttendanceRows
+            key={`${dayDate}:${teacherId}`}
+            rows={rollCallRows(data, dayDate, dayRows)}
+            teacherName={teacherName}
+            saving={saving}
+            onMark={(student, lessonId, status) => {
+              // Keep an automatically chosen day open after its last pending mark.
+              setSelectedDate(dayDate);
+              void enqueue({
+                name: student.name,
+                change: {
+                  studentId: student.id,
+                  marks: { [lessonId]: status },
+                },
+              });
+            }}
+          />
         ) : (
           <Empty>
             {teacherId ? "當日沒有這位教師的出席紀錄。" : "當日沒有出席紀錄。"}
@@ -277,11 +293,111 @@ function RollCallButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+function MobileAttendanceRows({
+  rows,
+  teacherName,
+  saving,
+  onMark,
+}: {
+  rows: RollCallRow[];
+  teacherName: (id: string | null) => string;
+  saving: ReturnType<typeof useAttendanceSaves>["saving"];
+  onMark: (student: Student, lessonId: string, status: Status) => void;
+}) {
+  const ordered = useOpeningOrder(rows);
+  return (
+    <ul className="divide-y divide-border px-3 pb-1">
+      {ordered.map(({ student, classes }) => {
+        const pending = saving.find(
+          ({ change }) => change.studentId === student.id
+        );
+        return (
+          <li
+            key={student.id}
+            aria-busy={!!pending}
+            className="grid gap-2 py-2"
+          >
+            {classes.map((item, index) => {
+              const { lesson, mark, closed, editable } = item;
+              const teacher = attendanceTeacher(item, teacherName);
+              const savingMark = pending?.change.marks[lesson.id];
+              const value = savingMark === undefined ? mark : savingMark;
+              return (
+                <div
+                  key={lesson.id}
+                  className="flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 text-sm wrap-anywhere">
+                    {index === 0 && (
+                      <p className="font-medium">{student.name}</p>
+                    )}
+                    <p className="text-xs text-text-muted">
+                      {index === 0 && student.grade && `${student.grade} · `}
+                      {teacher}
+                    </p>
+                    {classes.length > 1 && (
+                      <p className="text-xs text-text-muted">
+                        {lesson.start} {lesson.subject}
+                      </p>
+                    )}
+                  </div>
+                  {editable ? (
+                    <div className="relative w-28 shrink-0">
+                      <select
+                        aria-label={`${student.name} ${lesson.start} ${lesson.subject} ${teacher} 出席狀態`}
+                        value={value ?? ""}
+                        disabled={!!pending}
+                        onChange={(event) =>
+                          onMark(
+                            student,
+                            lesson.id,
+                            (event.target.value || null) as Status
+                          )
+                        }
+                        className={`min-h-11 w-full appearance-none rounded-lg border border-border pr-7 pl-2 text-center text-base font-medium focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-70 ${statusColors[value ?? ""] ?? "bg-surface-elevated text-foreground"}`}
+                      >
+                        <MarkOptions targets={[item]} studentId={student.id} />
+                      </select>
+                      <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2">
+                        {savingMark !== undefined ? (
+                          <span role="status">
+                            <LoaderCircle
+                              aria-hidden="true"
+                              size={16}
+                              className="motion-safe:animate-spin"
+                            />
+                            <span className="sr-only">儲存中…</span>
+                          </span>
+                        ) : (
+                          <ChevronDown aria-hidden="true" size={16} />
+                        )}
+                      </span>
+                    </div>
+                  ) : (
+                    <StatusTag
+                      status={
+                        item.status === "待記錄"
+                          ? (closed ?? item.status)
+                          : item.status
+                      }
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function AttendanceStudent({ student }: { student: Student }) {
   return (
     <>
       <Link
-        to="/cdf/students/$personId" params={{personId:student.id}}
+        to="/cdf/students/$personId"
+        params={{ personId: student.id }}
         className={rowNameClass}
       >
         {student.name}
@@ -297,14 +413,12 @@ function AttendanceDetailsButton({
   items,
   teacherName,
   onDetail,
-  compact = false,
 }: {
   student: Student;
   date: string;
   items?: AttendanceItem[];
   teacherName: (id: string | null) => string;
   onDetail: (target: DetailTarget) => void;
-  compact?: boolean;
 }) {
   if (!items?.length) return null;
   const lines = items.map((item) => ({
@@ -314,7 +428,7 @@ function AttendanceDetailsButton({
   return (
     <button
       type="button"
-      className={`grid w-full gap-2 text-start hover:bg-surface-elevated focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${compact ? "relative min-h-11 content-center rounded-md py-2 pr-5 pl-1" : "min-w-36 px-2.5 py-2"}`}
+      className="grid w-full min-w-36 gap-2 px-2.5 py-2 text-start hover:bg-surface-elevated focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
       aria-label={[
         student.name,
         displayDate(date),
@@ -327,7 +441,7 @@ function AttendanceDetailsButton({
       {lines.map(({ item, teacher }) => (
         <span
           key={item.lesson.id}
-          className={`flex min-w-0 flex-wrap items-center gap-1.5 ${compact ? "[overflow-wrap:anywhere]" : "whitespace-nowrap"}`}
+          className="flex min-w-0 flex-wrap items-center gap-1.5 whitespace-nowrap"
         >
           <StatusTag status={item.status} />
           {teacher && (
@@ -335,13 +449,6 @@ function AttendanceDetailsButton({
           )}
         </span>
       ))}
-      {compact && (
-        <ChevronRight
-          aria-hidden="true"
-          size={16}
-          className="absolute end-0 top-1/2 -translate-y-1/2 text-text-muted"
-        />
-      )}
     </button>
   );
 }
@@ -448,7 +555,8 @@ export function HoursPage({
                 <tr key={teacher.id}>
                   <th scope="row" className={stickyRow}>
                     <Link
-                      to="/cdf/teachers/$personId" params={{personId:teacher.id}}
+                      to="/cdf/teachers/$personId"
+                      params={{ personId: teacher.id }}
                       className={rowNameClass}
                     >
                       {teacher.name}
