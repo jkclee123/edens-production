@@ -274,7 +274,16 @@ test("weekly attendance uses pending-first order automatically and teacher order
     ["S002", "S004", "S001", "S003"]
   );
   assert.ok(rows.every((row) => [...row[1].matchAll(/<td\b/g)].length === 2));
-  assert.match(rows[0][1], /1月7日、待記錄 Zara、出席 Ada/);
+  const firstCell = rows[0][1].match(/<td\b.*?<\/td>/)?.[0] ?? "";
+  assert.deepEqual(
+    [...firstCell.matchAll(/<select[^>]*aria-label="([^"]*)"/g)].map(
+      ([, label]) => label
+    ),
+    [
+      "Student S002 1月7日 17:00 Example Zara 出席狀態",
+      "Student S002 1月7日 16:00 Example Ada 出席狀態",
+    ]
+  );
   const selectedRows = [...selectedHtml.matchAll(/<tr>(.*?)<\/tr>/g)].slice(1);
   assert.deepEqual(
     selectedRows.map((row) => row[1].match(/Student (S\d+)/)?.[1]),
@@ -389,8 +398,10 @@ test("shows the lesson mark and lists former students in the editor table", () =
   assert.match(html, /全部教師/);
   assert.match(html, /Former Student/);
   assert.doesNotMatch(html, /搜尋學生|aria-label="Former Student/);
-  assert.match(html, /aria-label="[^"]*學生請假/);
-  assert.doesNotMatch(html.match(/<table.*?<\/table>/)?.[0] ?? "", /16:00|17:00/);
+  const table = html.match(/<table.*?<\/table>/)?.[0] ?? "";
+  assert.match(table, /<select[^>]*aria-label="Example Student 1月7日 16:00 Example .*出席狀態"/);
+  assert.match(table, /<option value="學生請假" selected="">學生請假<\/option>/);
+  assert.equal(table.match(/<select\b/g)?.length, 1);
   assert.doesNotMatch(html, /全日紀錄|舊紀錄（按日）/);
   assert.equal(index(data)?.get(date)?.length, 1);
   assert.deepEqual(

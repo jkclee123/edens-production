@@ -40,7 +40,7 @@ Sign in as the CDF owner and open Settings (設定, `/settings/profile`). Find t
 - **Editor** allows the account to view and edit all CDF records. Only the owner can change account access.
 - **No access** removes the teacher link or editor rights. The account sees no CDF records on its next refresh.
 
-Attendance and the timetable share the selected Monday–Sunday week. On mobile, choose a status beside each student in **出席表** to save it immediately. Students with multiple lessons have a separate dropdown for each editable lesson. Choose **待記錄** to clear a mark.
+Attendance and the timetable share the selected Monday–Sunday week. In **出席表**, choose a status next to a student on mobile or in the corresponding date column on desktop. Each change saves immediately. Students with multiple lessons have a separate dropdown for each editable lesson. Choose **待記錄** to clear a mark.
 
 Open **出席表 → 點名** to see one row per student for the selected day. Use **全部標記** to choose one status for all pending classes in the current teacher filter. Existing marks, cancellations, closures and teacher leave are preserved. Options that conflict with any of the pending classes are disabled. Tap a pending class to mark just that class present, or use its arrow to choose a status. Changes save automatically. **復原** reverses the last save while its revision is current. Use **按課堂** for class-wide marking or open a lesson from **時間表**. Teaching hours and profile histories use the selected month.
 

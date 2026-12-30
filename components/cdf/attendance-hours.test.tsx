@@ -61,9 +61,19 @@ const data: Data = {
   timetable: [],
 };
 
-test("mobile attendance saves each lesson inline, queues changes and keeps students in place", async () => {
+async function withAttendance(
+  viewport: number,
+  fixture: Data,
+  check: (page: {
+    win: Window;
+    calls: { day: string; mark: StudentMark }[];
+    release: () => void;
+    setFailure: (fail: boolean) => void;
+    detailOpens: () => number;
+  }) => Promise<void>
+) {
   const win = new Window({ url: "https://crew.test" });
-  win.happyDOM.setViewport({ width: 375, height: 800 });
+  win.happyDOM.setViewport({ width: viewport, height: 800 });
   const globals = {
     window: win,
     document: win.document,
@@ -77,7 +87,7 @@ test("mobile attendance saves each lesson inline, queues changes and keeps stude
     routeTree: createRootRoute(),
     history: createMemoryHistory(),
   });
-  const calls: StudentMark[] = [];
+  const calls: { day: string; mark: StudentMark }[] = [];
   let detailOpens = 0;
   let release!: () => void;
   const firstWrite = new Promise<void>((resolve) => {
@@ -86,7 +96,7 @@ test("mobile attendance saves each lesson inline, queues changes and keeps stude
   let revision = 1;
   let fail = false;
   function Demo() {
-    const [current, setCurrent] = useState(data);
+    const [current, setCurrent] = useState(fixture);
     return (
       <RouterContextProvider router={router}>
         <AttendancePage
@@ -102,8 +112,7 @@ test("mobile attendance saves each lesson inline, queues changes and keeps stude
             revision,
             async save(expected, day, change) {
               expect(expected).toBe(revision);
-              expect(day).toBe(date);
-              calls.push(change);
+              calls.push({ day, mark: change });
               if (calls.length === 1) await firstWrite;
               if (fail) throw new Error("紀錄已更新");
               setCurrent((previous) => ({
@@ -127,87 +136,17 @@ test("mobile attendance saves each lesson inline, queues changes and keeps stude
       </RouterContextProvider>
     );
   }
-  const list = () => win.document.querySelector('[aria-label="出席紀錄"] ul')!;
-  const row = (student: string) =>
-    Array.from(list().children).find((item) =>
-      item.textContent.includes(student)
-    )!;
-  const menu = (student: string, time: string) =>
-    row(student).querySelector<HTMLSelectElement>(
-      `select[aria-label*="${time}"]`
-    )!;
-  const choose = (student: string, time: string, status: string) =>
-    act(async () => {
-      const select = menu(student, time);
-      select.value = status;
-      select.dispatchEvent(new win.Event("change", { bubbles: true }));
-    });
-  const order = () =>
-    Array.from(
-      list().children,
-      (item) =>
-        data.students.find(({ name }) => item.textContent.includes(name))?.id
-    );
-
   try {
     await act(async () => root.render(<Demo />));
-    expect(order()).toEqual(["Wong", "Chan", "Lee"]);
-    expect(
-      list().querySelector("li a, li button, li[role='button']")
-    ).toBeNull();
-    expect(row("Lee").querySelectorAll("select")).toHaveLength(2);
-    expect(row("Lee").textContent).toContain("已取消");
-    expect(menu("Lee", "11:00").getAttribute("aria-label")).toMatch(
-      /Lee.*11:00.*Teacher One.*出席狀態/
-    );
-    expect(menu("Wong", "09:00").value).toBe("");
-    expect(
-      menu("Wong", "09:00")
-        .querySelector('option[value="天氣"]')
-        ?.hasAttribute("disabled")
-    ).toBe(true);
-    expect(menu("Lee", "11:00").value).toBe("出席");
-    expect(
-      win.document.querySelector('table th[scope="row"] a')?.textContent
-    ).toBe("Wong");
-    expect(win.document.querySelector("table td button")).not.toBeNull();
-    await act(async () =>
-      row("Lee").dispatchEvent(new win.MouseEvent("click", { bubbles: true }))
-    );
-    expect(detailOpens).toBe(0);
-
-    await choose("Wong", "09:00", "出席");
-    await choose("Chan", "09:00", "缺席");
-    expect(calls).toHaveLength(1);
-    await act(async () => release());
-    expect(calls).toEqual([
-      { studentId: "Wong", marks: { [morning]: "出席" } },
-      { studentId: "Chan", marks: { [morning]: "缺席" } },
-    ]);
-    expect(order()).toEqual(["Wong", "Chan", "Lee"]);
-    expect(menu("Chan", "09:00").value).toBe("缺席");
-
-    fail = true;
-    await choose("Lee", "11:00", "缺席");
-    expect(win.document.querySelector('[role="alert"]')?.textContent).toContain(
-      "紀錄已更新"
-    );
-    expect(menu("Lee", "11:00").value).toBe("出席");
-    fail = false;
-    await choose("Lee", "11:00", "缺席");
-    expect(calls.at(-1)).toEqual({
-      studentId: "Lee",
-      marks: { [midday]: "缺席" },
+    await check({
+      win,
+      calls,
+      release,
+      setFailure: (value) => {
+        fail = value;
+      },
+      detailOpens: () => detailOpens,
     });
-    expect(menu("Lee", "11:00").value).toBe("缺席");
-    expect(menu("Lee", "09:00").value).toBe("出席");
-    await choose("Lee", "11:00", "");
-    expect(calls.at(-1)).toEqual({
-      studentId: "Lee",
-      marks: { [midday]: null },
-    });
-    expect(menu("Lee", "11:00").value).toBe("");
-    expect(detailOpens).toBe(0);
   } finally {
     await act(async () => root.unmount());
     for (const key of Object.keys(globals)) {
@@ -217,4 +156,194 @@ test("mobile attendance saves each lesson inline, queues changes and keeps stude
     }
     await win.happyDOM.close();
   }
+}
+
+function changeMark(win: Window, select: HTMLSelectElement, status: string) {
+  return act(async () => {
+    select.value = status;
+    select.dispatchEvent(new win.Event("change", { bubbles: true }));
+  });
+}
+
+test("mobile attendance saves each lesson inline, queues changes and keeps students in place", async () => {
+  await withAttendance(
+    375,
+    data,
+    async ({ win, calls, release, setFailure, detailOpens }) => {
+      const list = () =>
+        win.document.querySelector('[aria-label="出席紀錄"] ul')!;
+      const row = (student: string) =>
+        Array.from(list().children).find((item) =>
+          item.textContent.includes(student)
+        )!;
+      const menu = (student: string, time: string) =>
+        row(student).querySelector<HTMLSelectElement>(
+          `select[aria-label*="${time}"]`
+        )!;
+      const order = () =>
+        Array.from(
+          list().children,
+          (item) =>
+            data.students.find(({ name }) => item.textContent.includes(name))
+              ?.id
+        );
+
+      expect(order()).toEqual(["Wong", "Chan", "Lee"]);
+      expect(
+        list().querySelector("li a, li button, li[role='button']")
+      ).toBeNull();
+      expect(row("Lee").querySelectorAll("select")).toHaveLength(2);
+      expect(row("Lee").textContent).toContain("已取消");
+      expect(menu("Lee", "11:00").getAttribute("aria-label")).toMatch(
+        /Lee.*11:00.*Teacher One.*出席狀態/
+      );
+      expect(menu("Wong", "09:00").value).toBe("");
+      expect(
+        menu("Wong", "09:00")
+          .querySelector('option[value="天氣"]')
+          ?.hasAttribute("disabled")
+      ).toBe(true);
+      expect(menu("Lee", "11:00").value).toBe("出席");
+      await act(async () =>
+        row("Lee").dispatchEvent(new win.MouseEvent("click", { bubbles: true }))
+      );
+      expect(detailOpens()).toBe(0);
+
+      await changeMark(win, menu("Wong", "09:00"), "出席");
+      await changeMark(win, menu("Chan", "09:00"), "缺席");
+      expect(calls).toHaveLength(1);
+      await act(async () => release());
+      expect(calls).toEqual([
+        {
+          day: date,
+          mark: { studentId: "Wong", marks: { [morning]: "出席" } },
+        },
+        {
+          day: date,
+          mark: { studentId: "Chan", marks: { [morning]: "缺席" } },
+        },
+      ]);
+      expect(order()).toEqual(["Wong", "Chan", "Lee"]);
+      expect(menu("Chan", "09:00").value).toBe("缺席");
+
+      setFailure(true);
+      await changeMark(win, menu("Lee", "11:00"), "缺席");
+      expect(
+        win.document.querySelector('[role="alert"]')?.textContent
+      ).toContain("紀錄已更新");
+      expect(menu("Lee", "11:00").value).toBe("出席");
+      setFailure(false);
+      await changeMark(win, menu("Lee", "11:00"), "缺席");
+      expect(calls.at(-1)?.mark).toEqual({
+        studentId: "Lee",
+        marks: { [midday]: "缺席" },
+      });
+      expect(menu("Lee", "11:00").value).toBe("缺席");
+      expect(menu("Lee", "09:00").value).toBe("出席");
+      await changeMark(win, menu("Lee", "11:00"), "");
+      expect(calls.at(-1)?.mark).toEqual({
+        studentId: "Lee",
+        marks: { [midday]: null },
+      });
+      expect(menu("Lee", "11:00").value).toBe("");
+      expect(detailOpens()).toBe(0);
+    }
+  );
+});
+
+test("desktop attendance saves the edited date and lesson and keeps the table order", async () => {
+  const nextDate = "2026-12-08";
+  const nextLesson: Lesson = {
+    ...lesson,
+    id: `${nextDate}:English`,
+    date: nextDate,
+    attendance: { Lee: "出席", Chan: null },
+  };
+  const fixture = { ...data, lessons: [...data.lessons, nextLesson] };
+  await withAttendance(
+    1280,
+    fixture,
+    async ({ win, calls, release, setFailure, detailOpens }) => {
+      const table = () => win.document.querySelector("table tbody")!;
+      const rows = () => Array.from(table().querySelectorAll("tr"));
+      const order = () =>
+        rows().map((item) => item.querySelector("th p")?.textContent);
+      const row = (student: string) =>
+        rows().find((item) =>
+          item.querySelector("th")?.textContent.includes(student)
+        )!;
+      const menu = (student: string, day: string, time: string) =>
+        row(student).querySelector<HTMLSelectElement>(
+          `select[aria-label*="${day}"][aria-label*="${time}"]`
+        )!;
+
+      const openingOrder = order();
+      expect(openingOrder).toEqual(["Wong", "Chan", "Lee"]);
+      expect(table().querySelector("a, button, [role='button']")).toBeNull();
+      const monday = row("Lee").querySelector("td")!;
+      expect(monday.querySelectorAll("select")).toHaveLength(2);
+      expect(monday.textContent).toContain("已取消");
+      expect(monday.textContent).toContain("Teacher One");
+      expect(
+        menu("Lee", "12月8日", "09:00").getAttribute("aria-label")
+      ).toMatch(/Lee.*12月8日.*09:00.*English.*Teacher One.*出席狀態/);
+      await act(async () =>
+        monday.dispatchEvent(new win.MouseEvent("click", { bubbles: true }))
+      );
+      expect(detailOpens()).toBe(0);
+
+      await changeMark(win, menu("Lee", "12月8日", "09:00"), "學生請假");
+      expect(menu("Lee", "12月8日", "09:00").disabled).toBe(true);
+      expect(menu("Lee", "12月7日", "11:00").disabled).toBe(false);
+      await changeMark(win, menu("Lee", "12月7日", "11:00"), "缺席");
+      await changeMark(win, menu("Wong", "12月7日", "09:00"), "出席");
+      expect(calls).toEqual([
+        {
+          day: nextDate,
+          mark: { studentId: "Lee", marks: { [nextLesson.id]: "學生請假" } },
+        },
+      ]);
+      await act(async () => release());
+      expect(calls.slice(1)).toEqual([
+        { day: date, mark: { studentId: "Lee", marks: { [midday]: "缺席" } } },
+        {
+          day: date,
+          mark: { studentId: "Wong", marks: { [morning]: "出席" } },
+        },
+      ]);
+      expect(menu("Lee", "12月8日", "09:00").value).toBe("學生請假");
+      expect(menu("Lee", "12月7日", "09:00").value).toBe("出席");
+      expect(menu("Lee", "12月7日", "11:00").value).toBe("缺席");
+      expect(order()).toEqual(openingOrder);
+
+      setFailure(true);
+      await changeMark(win, menu("Lee", "12月7日", "11:00"), "出席");
+      expect(
+        win.document.querySelector('[role="alert"]')?.textContent
+      ).toContain("紀錄已更新");
+      expect(menu("Lee", "12月7日", "11:00").value).toBe("缺席");
+      expect(menu("Lee", "12月7日", "11:00").disabled).toBe(false);
+      setFailure(false);
+      await changeMark(win, menu("Lee", "12月7日", "11:00"), "");
+      expect(calls.at(-1)).toEqual({
+        day: date,
+        mark: { studentId: "Lee", marks: { [midday]: null } },
+      });
+      expect(menu("Lee", "12月7日", "11:00").value).toBe("");
+      expect(menu("Lee", "12月7日", "09:00").value).toBe("出席");
+      expect(order()).toEqual(openingOrder);
+      expect(detailOpens()).toBe(0);
+
+      const sortNextDate = win.document.querySelector(
+        'thead button[aria-label^="2026年12月8日"]'
+      )!;
+      await act(async () =>
+        sortNextDate.dispatchEvent(
+          new win.MouseEvent("click", { bubbles: true })
+        )
+      );
+      expect(sortNextDate.getAttribute("aria-pressed")).toBe("true");
+      expect(order()).toEqual(["Chan", "Lee", "Wong"]);
+    }
+  );
 });

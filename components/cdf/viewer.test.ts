@@ -75,7 +75,8 @@ test("assigned viewers see scoped records without all-teacher controls", () => {
   assert.match(attendance, /Student One/);
   assert.match(attendance, /出席/);
   assert.match(attendance, /Teacher One/);
-  assert.doesNotMatch(weekTable(attendance), /09:00|10:00/);
+  assert.match(weekTable(attendance), /<td[^>]*>.*出席.*Teacher One/);
+  assert.doesNotMatch(weekTable(attendance), /<select\b/);
   assert.match(attendance, /> 點名<\/button>/);
   assert.doesNotMatch(attendance, /所有教師|全部教師|全體教師/);
 
@@ -115,14 +116,12 @@ test("viewer attendance shows pending saved substitutions and planned lessons fo
   const attendance = renderToStaticMarkup(
     createElement(AttendancePage, { ...props, data: weekData })
   );
-  assert.match(attendance, /aria-label="Student One、10月5日、待記錄 Teacher One"/);
-  assert.match(attendance, /aria-label="Student Two、10月7日、待記錄 原定 Teacher One"/);
+  const table = weekTable(attendance);
+  assert.match(table, /Student One.*<td[^>]*>.*待記錄.*Teacher One/);
+  assert.match(table, /Student Two.*<td[^>]*>.*待記錄.*原定 Teacher One/);
   assert.match(attendance, /顯示 2 位學生 · 2 個日期/);
-  assert.doesNotMatch(
-    attendance,
-    /Student Three|Student One、10月6日/
-  );
-  assert.doesNotMatch(weekTable(attendance), /09:00|11:00/);
+  assert.doesNotMatch(attendance, /Student Three/);
+  assert.doesNotMatch(table, /2026-10-06|<select\b/);
 
   const profile = renderToStaticMarkup(createElement(ProfilesPage, {
     ...props, data: { ...weekData, lessons: [] }, kind: "students", personId: "S2",
@@ -155,9 +154,10 @@ test("unfiltered editor attendance lists all students even in an empty week", ()
   for (const html of [scheduled, empty]) {
     assert.match(html, /Student One.*Student Two.*Former Student/);
     assert.match(html, /aria-label="篩選教師"/);
-    assert.doesNotMatch(html, /aria-label="(?:Student Two|Former Student)、/);
+    assert.doesNotMatch(weekTable(html), /<select\b/);
   }
-  assert.match(scheduled, /aria-label="Student One、10月5日、待記錄 Teacher One"/);
+  assert.match(weekTable(scheduled), /Student One.*<td[^>]*>.*待記錄.*Teacher One/);
+  assert.equal(weekTable(scheduled).match(/>待記錄</g)?.length, 1);
   assert.match(scheduled, /顯示 3 位學生 · 1 個日期/);
   assert.match(empty, /顯示 3 位學生 · 0 個日期/);
   assert.doesNotMatch(empty, /待記錄/);
@@ -347,7 +347,7 @@ test("the linked attendance day stays selected after midnight", () => {
   assert.match(html, /2026年12月21日 至 12月27日出席紀錄/);
   assert.match(dayView(html), /aria-label="2026年12月27日星期日" aria-pressed="true"/);
   assert.match(dayView(html), /Student One.*<select[^>]+aria-label="[^"]*Student One[^"]*09:00[^"]*Teacher One[^"]*出席狀態"/);
-  assert.match(weekTable(html), /aria-label="Student One、12月27日、出席 Teacher One"/);
+  assert.match(weekTable(html), /<select[^>]*aria-label="[^"]*Student One[^"]*12月27日[^"]*09:00[^"]*Piano[^"]*Teacher One[^"]*出席狀態"/);
 });
 
 test("the mobile date strip selects today even without records and includes all seven dates across years", () => {
@@ -457,7 +457,8 @@ test("the timetable and day dialog name the holiday and attendance keeps its sav
     createElement(AttendancePage, pageProps)
   );
   assert.doesNotMatch(attendance, /農曆年初二|固定課堂停課/);
-  assert.match(attendance, /aria-label="Student One、2月7日、出席 Teacher One"/);
+  assert.match(weekTable(attendance), /<td[^>]*>.*出席.*Teacher One/);
+  assert.doesNotMatch(weekTable(attendance), /<select\b/);
   const dialog = (lessons: Data["lessons"]) => renderToStaticMarkup(
     createElement(DetailDialog, {
       data: { ...holidayData, lessons },

@@ -46,7 +46,8 @@ function studentRows(data: Data, date: string, teacherId?: string) {
 export function rollCallRows(
   data: Data,
   date: string,
-  rows: { student: Data["students"][number]; items: AttendanceItem[] }[]
+  rows: { student: Data["students"][number]; items: AttendanceItem[] }[],
+  order: "time" | "attendance" = "time"
 ) {
   // Recording attendance for a classmate must not hide imported teacher leave.
   const historicalLeave = new Set<string>();
@@ -56,31 +57,31 @@ export function rollCallRows(
     }
   }
   return rows.map(({ student, items }) => {
-    const classes = items
-      .map((item) => {
-        const { lesson, historical } = item;
-        const mark = lesson.attendance[student.id];
-        const closed = lesson.cancelled
-          ? "已取消"
-          : (closureStatus(lesson) ??
-            (historicalLeave.has(lesson.id) ||
-            Object.values(lesson.attendance).includes("老師請假")
-              ? "老師請假"
-              : null));
-        return {
-          ...item,
-          mark,
-          closed,
-          teacher: teacherName(data, actualTeacher(lesson)),
-          editable:
-            date >= earliestDate &&
-            !lesson.cancelled &&
-            !historical &&
-            !holidayName(date) &&
-            (!closed || mark === closed),
-        };
-      })
-      .sort(
+    const classes = items.map((item) => {
+      const { lesson, historical } = item;
+      const mark = lesson.attendance[student.id];
+      const closed = lesson.cancelled
+        ? "已取消"
+        : (closureStatus(lesson) ??
+          (historicalLeave.has(lesson.id) ||
+          Object.values(lesson.attendance).includes("老師請假")
+            ? "老師請假"
+            : null));
+      return {
+        ...item,
+        mark,
+        closed,
+        teacher: teacherName(data, actualTeacher(lesson)),
+        editable:
+          date >= earliestDate &&
+          !lesson.cancelled &&
+          !historical &&
+          !holidayName(date) &&
+          (!closed || mark === closed),
+      };
+    });
+    if (order === "time")
+      classes.sort(
         (a, b) =>
           a.lesson.start.localeCompare(b.lesson.start) ||
           a.lesson.id.localeCompare(b.lesson.id)
@@ -95,28 +96,28 @@ export type RollCallRow = ReturnType<typeof rollCallRows>[number];
 type RollCallClass = RollCallRow["classes"][number];
 
 // Keep the opening order even as saved marks arrive or the workspace refreshes.
-export function useOpeningOrder(rows: RollCallRow[]) {
+export function useOpeningOrder<T>(rows: T[], id: (row: T) => string) {
   const [order] = useState(
-    () => new Map(rows.map(({ student }, index) => [student.id, index]))
+    () => new Map(rows.map((row, index) => [id(row), index]))
   );
   return [...rows].sort(
-    (a, b) =>
-      (order.get(a.student.id) ?? Infinity) -
-      (order.get(b.student.id) ?? Infinity)
+    (a, b) => (order.get(id(a)) ?? Infinity) - (order.get(id(b)) ?? Infinity)
   );
 }
 
-type Write = { change: StudentMark; undo?: StudentMark; name: string };
-
-type QueuedWrite = Write & { date: string };
+type Write = {
+  date: string;
+  change: StudentMark;
+  undo?: StudentMark;
+  name: string;
+};
 
 export function useAttendanceSaves(
   actions: RollCallActions,
-  date: string,
   onSaving?: (saving: boolean) => void
 ) {
-  const queue = useRef<QueuedWrite[]>([]);
-  const [saving, setSaving] = useState<QueuedWrite[]>([]);
+  const queue = useRef<Write[]>([]);
+  const [saving, setSaving] = useState<Write[]>([]);
   const [last, setLast] = useState<{
     revision: Revision;
     name: string;
@@ -128,10 +129,16 @@ export function useAttendanceSaves(
   async function enqueue(write: Write) {
     const writes = queue.current;
     if (
-      writes.some(({ change }) => change.studentId === write.change.studentId)
+      writes.some(
+        ({ change }) =>
+          change.studentId === write.change.studentId &&
+          Object.keys(write.change.marks).some((id) =>
+            Object.hasOwn(change.marks, id)
+          )
+      )
     )
       return;
-    writes.push({ ...write, date });
+    writes.push(write);
     setSaving([...writes]);
     if (writes.length > 1) return;
     onSaving?.(true);
@@ -180,10 +187,9 @@ export function StudentRollCall({
       ),
     [data, date, teacherId]
   );
-  const ordered = useOpeningOrder(rows);
+  const ordered = useOpeningOrder(rows, ({ student }) => student.id);
   const { enqueue, saving, last, error } = useAttendanceSaves(
     actions,
-    date,
     onSaving
   );
 
@@ -222,7 +228,7 @@ export function StudentRollCall({
                     type="button"
                     className={actionClass}
                     onClick={() =>
-                      void enqueue({ change: undo, name: saved.name })
+                      void enqueue({ date, change: undo, name: saved.name })
                     }
                   >
                     <Undo2 size={14} aria-hidden="true" />
@@ -257,6 +263,7 @@ export function StudentRollCall({
           );
           function mark(targets: RollCallClass[], status: Status) {
             void enqueue({
+              date,
               name: student.name,
               change: {
                 studentId: student.id,
