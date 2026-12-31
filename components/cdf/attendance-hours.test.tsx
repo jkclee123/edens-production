@@ -189,6 +189,14 @@ test("mobile attendance saves each lesson inline, queues changes and keeps stude
         );
 
       expect(order()).toEqual(["Wong", "Chan", "Lee"]);
+      expect(row("Wong").textContent).toContain("09:00 · P1 · Teacher One");
+      expect(
+        Array.from(
+          row("Lee").querySelectorAll("time"),
+          (time) => time.textContent
+        )
+      ).toEqual(["09:00", "11:00", "14:00"]);
+      expect(row("Lee").textContent).toContain("Art");
       expect(
         list().querySelector("li a, li button, li[role='button']")
       ).toBeNull();
@@ -281,6 +289,13 @@ test("desktop attendance saves the edited date and lesson and keeps the table or
       expect(openingOrder).toEqual(["Wong", "Chan", "Lee"]);
       expect(table().querySelector("a, button, [role='button']")).toBeNull();
       const monday = row("Lee").querySelector("td")!;
+      expect(row("Wong").querySelector("td")?.textContent).toContain(
+        "09:00 · Teacher One"
+      );
+      expect(
+        Array.from(monday.querySelectorAll("time"), (time) => time.textContent)
+      ).toEqual(["09:00", "11:00", "14:00"]);
+      expect(monday.textContent).toContain("Art");
       expect(monday.querySelectorAll("select")).toHaveLength(2);
       expect(monday.textContent).toContain("已取消");
       expect(monday.textContent).toContain("Teacher One");

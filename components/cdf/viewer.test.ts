@@ -75,7 +75,7 @@ test("assigned viewers see scoped records without all-teacher controls", () => {
   assert.match(attendance, /Student One/);
   assert.match(attendance, /出席/);
   assert.match(attendance, /Teacher One/);
-  assert.match(weekTable(attendance), /<td[^>]*>.*出席.*Teacher One/);
+  assert.match(weekTable(attendance), /<td[^>]*>.*>09:00<.*Teacher One.*>出席</);
   assert.doesNotMatch(weekTable(attendance), /<select\b/);
   assert.match(attendance, /> 點名<\/button>/);
   assert.doesNotMatch(attendance, /所有教師|全部教師|全體教師/);
@@ -117,8 +117,8 @@ test("viewer attendance shows pending saved substitutions and planned lessons fo
     createElement(AttendancePage, { ...props, data: weekData })
   );
   const table = weekTable(attendance);
-  assert.match(table, /Student One.*<td[^>]*>.*待記錄.*Teacher One/);
-  assert.match(table, /Student Two.*<td[^>]*>.*待記錄.*原定 Teacher One/);
+  assert.match(table, /Student One.*<td[^>]*>.*>09:00<.*Teacher One.*>待記錄</);
+  assert.match(table, /Student Two.*<td[^>]*>.*>11:00<.*原定 Teacher One.*>待記錄</);
   assert.match(attendance, /顯示 2 位學生 · 2 個日期/);
   assert.doesNotMatch(attendance, /Student Three/);
   assert.doesNotMatch(table, /2026-10-06|<select\b/);
@@ -156,7 +156,7 @@ test("unfiltered editor attendance lists all students even in an empty week", ()
     assert.match(html, /aria-label="篩選教師"/);
     assert.doesNotMatch(weekTable(html), /<select\b/);
   }
-  assert.match(weekTable(scheduled), /Student One.*<td[^>]*>.*待記錄.*Teacher One/);
+  assert.match(weekTable(scheduled), /Student One.*<td[^>]*>.*>09:00<.*Teacher One.*>待記錄</);
   assert.equal(weekTable(scheduled).match(/>待記錄</g)?.length, 1);
   assert.match(scheduled, /顯示 3 位學生 · 1 個日期/);
   assert.match(empty, /顯示 3 位學生 · 0 個日期/);
@@ -315,7 +315,7 @@ test("attendance shows records for the selected Monday to Sunday across years", 
   assert.match(html, /aria-label="首個完整課表週"/);
   const table = weekTable(html);
   assert.deepEqual(
-    [...table.matchAll(/<time datetime="([^"]+)"/gi)].map((match) => match[1]),
+    [...table.matchAll(/<time datetime="(\d{4}-\d\d-\d\d)"/gi)].map((match) => match[1]),
     ["2026-12-28", "2026-12-30", "2027-01-03"]
   );
 });
@@ -367,7 +367,7 @@ test("the mobile date strip selects today even without records and includes all 
   const mobile = dayView(html);
   assert.match(html, /type="date"[^>]+md:hidden[^>]+value="2027-01-01"/);
   assert.deepEqual(
-    [...mobile.matchAll(/<time datetime="([^"]+)"/gi)].map((match) => match[1]),
+    [...mobile.matchAll(/<time datetime="(\d{4}-\d\d-\d\d)"/gi)].map((match) => match[1]),
     [
       week,
       "2026-12-29",
@@ -457,7 +457,7 @@ test("the timetable and day dialog name the holiday and attendance keeps its sav
     createElement(AttendancePage, pageProps)
   );
   assert.doesNotMatch(attendance, /農曆年初二|固定課堂停課/);
-  assert.match(weekTable(attendance), /<td[^>]*>.*出席.*Teacher One/);
+  assert.match(weekTable(attendance), /<td[^>]*>.*>09:00<.*Teacher One.*>出席</);
   assert.doesNotMatch(weekTable(attendance), /<select\b/);
   const dialog = (lessons: Data["lessons"]) => renderToStaticMarkup(
     createElement(DetailDialog, {

@@ -400,29 +400,56 @@ function WeeklyAttendanceCell({
 }) {
   const ordered = useOpeningOrder(classes, (item) => item.lesson.id);
   return (
-    <div className="grid min-w-29 gap-2 px-1.5 py-2">
+    <div className="min-w-26 divide-y divide-border px-1.5">
       {ordered.map((item) => {
         const teacher = attendanceTeacher(item, teacherName);
         return (
-          <div key={item.lesson.id} className="grid justify-items-center gap-1">
+          <div
+            key={item.lesson.id}
+            className="grid justify-items-center gap-1 py-1.5"
+          >
+            <LessonSummary
+              start={item.lesson.start}
+              teacher={teacher}
+              subject={classes.length > 1 ? item.lesson.subject : undefined}
+            />
             <AttendanceMark
               student={student}
               item={item}
               teacher={teacher}
               edits={edits}
             />
-            <span className="max-w-36 text-center text-xs text-text-muted wrap-anywhere">
-              {teacher}
-              {classes.length > 1 && (
-                <span className="block">
-                  {item.lesson.start} {item.lesson.subject}
-                </span>
-              )}
-            </span>
           </div>
         );
       })}
     </div>
+  );
+}
+
+function LessonSummary({
+  start,
+  grade,
+  teacher,
+  subject,
+}: {
+  start: string;
+  grade?: string;
+  teacher: string;
+  subject?: string;
+}) {
+  return (
+    <p className="text-xs text-text-muted wrap-anywhere md:max-w-36 md:text-center">
+      <time
+        dateTime={start}
+        className="font-medium text-foreground tabular-nums"
+      >
+        {start}
+      </time>
+      {" · "}
+      {grade && `${grade} · `}
+      {teacher}
+      {subject && <span className="block">{subject}</span>}
+    </p>
   );
 }
 
@@ -456,15 +483,12 @@ function MobileAttendanceRows({
                     {index === 0 && (
                       <p className="font-medium">{student.name}</p>
                     )}
-                    <p className="text-xs text-text-muted">
-                      {index === 0 && student.grade && `${student.grade} · `}
-                      {teacher}
-                    </p>
-                    {classes.length > 1 && (
-                      <p className="text-xs text-text-muted">
-                        {lesson.start} {lesson.subject}
-                      </p>
-                    )}
+                    <LessonSummary
+                      start={lesson.start}
+                      grade={index === 0 ? student.grade : undefined}
+                      teacher={teacher}
+                      subject={classes.length > 1 ? lesson.subject : undefined}
+                    />
                   </div>
                   <AttendanceMark
                     student={student}
@@ -510,7 +534,7 @@ function AttendanceMark({
   const savingMark = pending?.change.marks[lesson.id];
   const value = savingMark === undefined ? mark : savingMark;
   return (
-    <div className="relative w-28 shrink-0 md:w-26">
+    <div className="relative w-28 shrink-0 md:w-22">
       <select
         aria-label={`${student.name} ${displayDate(lesson.date)} ${lesson.start} ${lesson.subject} ${teacher} 出席狀態`}
         value={value ?? ""}
@@ -518,11 +542,18 @@ function AttendanceMark({
         onChange={(event) =>
           edits.onMark(student, lesson, (event.target.value || null) as Status)
         }
-        className={`min-h-11 w-full appearance-none md:min-h-9 md:text-sm rounded-lg border border-border pr-7 pl-2 text-center text-base font-medium focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-70 ${statusColors[value ?? ""] ?? "bg-surface-elevated text-foreground"}`}
+        className={`peer min-h-11 w-full appearance-none rounded-lg border border-border pr-7 pl-2 text-center text-base font-medium focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-70 md:absolute md:inset-0 md:h-full md:min-h-0 md:opacity-0 md:disabled:opacity-0 ${statusColors[value ?? ""] ?? "bg-surface-elevated text-foreground"}`}
       >
         <MarkOptions targets={[item]} studentId={student.id} />
       </select>
-      <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2">
+      {/* Keep the longer option explanations in the native menu. */}
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none hidden min-h-7 items-center justify-center rounded-md border border-current/10 pr-5 pl-1.5 text-xs font-medium peer-hover:border-current/40 peer-focus-visible:outline-2 peer-focus-visible:outline-accent peer-disabled:opacity-70 md:flex ${statusColors[value ?? ""] ?? "bg-surface-elevated/60 text-text-muted"}`}
+      >
+        {value || "待記錄"}
+      </span>
+      <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 md:end-1.5 md:text-text-muted">
         {savingMark !== undefined ? (
           <span role="status">
             <LoaderCircle
@@ -533,7 +564,7 @@ function AttendanceMark({
             <span className="sr-only">儲存中…</span>
           </span>
         ) : (
-          <ChevronDown aria-hidden="true" size={16} />
+          <ChevronDown aria-hidden="true" size={16} className="md:size-3.5" />
         )}
       </span>
     </div>
