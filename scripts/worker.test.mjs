@@ -12,7 +12,7 @@ import { decrypt } from "http_ece";
 import * as schema from "../server/auth-schema.ts";
 
 test("built Worker serves protected routes and broadcasts after authenticated writes", async (t) => {
-  const baseURL = "https://crew.example";
+  const baseURL = "https://production.edens-core.com";
   const secret = crypto.randomUUID() + crypto.randomUUID();
   const vapid = generateVAPIDKeys();
   const pushDeliveries = [];
@@ -105,6 +105,20 @@ test("built Worker serves protected routes and broadcasts after authenticated wr
   }
   const get = (path, init) =>
     mf.dispatchFetch(baseURL + path, { redirect: "manual", ...init });
+  const oldOrigin = "https://edens-production.jkclee123.workers.dev";
+  const legacy = (path, method = "GET") =>
+    mf.dispatchFetch(oldOrigin + path, { method, redirect: "manual" });
+  const deepLink = "/cdf/attendance?date=2026-12-24";
+  const moved = await legacy(deepLink);
+  assert.equal(moved.status, 302);
+  assert.equal(moved.headers.get("location"), baseURL + deepLink);
+  assert.equal(moved.headers.get("cache-control"), "no-store");
+  assert.equal(
+    (await legacy("//other.example/path", "HEAD")).headers.get("location"),
+    baseURL + "//other.example/path"
+  );
+  assert.equal((await legacy("/api/cdf")).status, 401);
+  assert.notEqual((await legacy("/todo", "POST")).status, 302);
   const login = await get("/cdf/attendance?date=2026-12-24");
   assert.equal(login.status, 307);
   assert.equal(

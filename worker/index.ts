@@ -87,6 +87,17 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith("/api/")) {
+      if (
+        url.origin === "https://edens-production.jkclee123.workers.dev" &&
+        env.BETTER_AUTH_URL === "https://production.edens-core.com" &&
+        (request.method === "GET" || request.method === "HEAD")
+      ) {
+        url.host = "production.edens-core.com";
+        return new Response(null, {
+          status: 302,
+          headers: { Location: url.href, "Cache-Control": "no-store" },
+        });
+      }
       const result = await start.fetch(request);
       if (url.pathname === "/offline") return result;
       const response = new Response(result.body, result);

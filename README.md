@@ -78,6 +78,8 @@ Set `D1_DATABASE_ID` to the returned database UUID. The Worker and database name
 
 ### Automatic production deployment
 
+The production Worker serves [production.edens-core.com](https://production.edens-core.com) through a Cloudflare Custom Domain managed in the dashboard. Keep `BETTER_AUTH_URL` set to `https://production.edens-core.com` and register `https://production.edens-core.com/api/auth/callback/google` in Google Cloud. Keep `workers_dev` enabled for old links. Restoring `BETTER_AUTH_URL` to `https://edens-production.jkclee123.workers.dev` disables the redirect for rollback while the old Google callback is registered. The apex and www routes belong to the separate `edens-core` Worker.
+
 [Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/) watches `main` directly. The weekly Bun workflow tests dependency changes and pushes them to `main` when they pass. This push triggers the same build as any other push. Run `bun run check` locally before merging because pull requests do not run the production build.
 
 Under **Workers & Pages → edens-production → Settings → Builds**, connect `jkclee123/edens-production`. Choose `main` as the production branch, use the repository root, watch all paths and disable preview builds.
